@@ -1,8 +1,0 @@
-dev.clipbridge.testpad-pngs-0 /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/build/generated/res/pngs/debug
-dev.clipbridge.testpad-updated_navigation_xml-1 /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/build/generated/updated_navigation_xml/debug
-dev.clipbridge.testpad-packageDebugResources-2 /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/build/intermediates/incremental/debug/packageDebugResources/merged.dir
-dev.clipbridge.testpad-packageDebugResources-3 /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
-dev.clipbridge.testpad-debug-4 /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/build/intermediates/merged_res/debug/mergeDebugResources
-dev.clipbridge.testpad-debug-5 /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/debug/res
-dev.clipbridge.testpad-main-6 /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/res
-gradleHome-0 /Volumes/SSD-Prince/Dev/Android/gradle

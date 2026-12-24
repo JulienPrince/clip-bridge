@@ -3,7 +3,7 @@ macos/.build/
 macos/dist/
 android/.gradle/
 android/build/
-android/app/build/
+android/*/build/
 android/local.properties
 android/.kotlin/
 *.keystore
