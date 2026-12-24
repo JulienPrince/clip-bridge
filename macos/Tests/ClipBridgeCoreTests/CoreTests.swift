@@ -95,7 +95,9 @@ final class CoreTests: XCTestCase {
         monitor.poll()
         XCTAssertEqual(pb.string(forType: .string), "du téléphone")
         XCTAssertTrue(decisions.isEmpty)
-        pb.clearContents(); pb.setString("du Mac", forType: .string)
+        pb.clearContents()
+        monitor.poll() // Passage pile entre le vidage et le remplissage.
+        pb.setString("du Mac", forType: .string)
         monitor.poll()
         XCTAssertEqual(decisions, [.send(.text("du Mac"))])
     }

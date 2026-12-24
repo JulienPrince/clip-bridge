@@ -58,15 +58,16 @@ class CaptureService : AccessibilityService() {
         }
         if (!copied) return
         if (event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) previewUntil = now + PREVIEW_MS
-        if (!mayCapture()) return
+        if (!mayCapture(tapped = event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED)) return
         main.removeCallbacks(capture)
         main.postDelayed(capture, 250)
     }
 
-    private fun mayCapture(): Boolean {
+    private fun mayCapture(tapped: Boolean): Boolean {
         if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
-        // Une copie reçue du Mac fait aussi apparaître l'aperçu du système.
-        if (BridgeService.justPasted()) return false
+        // Une copie reçue du Mac fait aussi apparaître l'aperçu du système. Un appui, lui, vient de l'utilisateur :
+        // il compte même juste après une réception, et l'étiquette de la copie évite de la renvoyer au Mac.
+        if (!tapped && BridgeService.justPasted()) return false
         val app = foreground
         return app != null && !store.isExcluded(app)
     }

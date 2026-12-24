@@ -2,7 +2,7 @@
 
 Presse-papiers partagé entre un Mac et un téléphone Android, en Wi-Fi local ou en Bluetooth. Sans compte, sans cloud, sans télémétrie.
 
-**État : étape 3** — texte dans les deux sens, en Wi-Fi, avec le Bluetooth en secours quand le Wi-Fi ne marche pas.
+**État** — texte et images dans les deux sens, en Wi-Fi, avec le Bluetooth en secours pour le texte. Images : PNG et JPEG, 10 Mo au plus, les autres formats sont convertis. À venir : historique.
 
 ## Installer
 Fichiers dans l'onglet **Releases** du dépôt.
@@ -27,6 +27,7 @@ swift test --package-path macos
 ./scripts/test-interop.sh        # code Android contre le vrai serveur Swift
 ./scripts/test-phone.sh          # essais réels, téléphone branché et déverrouillé (installer d'abord :testpad)
 ./scripts/test-bluetooth.sh      # essais réels en Bluetooth, coupe puis rallume le Wi-Fi du téléphone
+./scripts/test-images.sh         # essais réels des images, coupe puis rallume le Wi-Fi du téléphone
 ./scripts/check-local-only.sh    # aucune adresse Internet dans le code
 ```
 

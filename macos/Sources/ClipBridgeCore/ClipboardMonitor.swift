@@ -69,6 +69,8 @@ public final class ClipboardMonitor {
 
     func poll() {
         guard pasteboard.changeCount != changeCount else { return }
+        // Vidé mais pas encore rempli : le remplissage ne change pas le compteur, on regarde à nouveau au tour suivant.
+        if (pasteboard.types ?? []).isEmpty { return }
         changeCount = pasteboard.changeCount
         let decision = Self.evaluate(pasteboard, frontApp: NSWorkspace.shared.frontmostApplication?.bundleIdentifier, images: sendsImages)
         guard case .convert(let raw) = decision else { onDecision?(decision); return }
