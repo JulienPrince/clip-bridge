@@ -25,5 +25,7 @@ android {
 
 dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // Utilisé par le lecteur de QR code, qui ne le déclare pas lui-même.
+    implementation("androidx.core:core:1.15.0")
     testImplementation("junit:junit:4.13.2")
 }
