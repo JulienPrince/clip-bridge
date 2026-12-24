@@ -50,6 +50,7 @@ class BridgeService : Service() {
     @Volatile private var stopped = false
     @Volatile private var pending: PairingCode? = null
     @Volatile private var connection: BridgeConnection? = null
+    private var waiting: Pair<Message.Clip, Long>? = null // Utilisé seulement sur « probes ».
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) { synchronized(lock) { wifi = network }; signal() }
@@ -68,6 +69,7 @@ class BridgeService : Service() {
     override fun onCreate() {
         super.onCreate()
         store = PairingStore(this)
+        instance = this
         connectivity = getSystemService(ConnectivityManager::class.java)
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "Connexion au Mac", NotificationManager.IMPORTANCE_LOW))
@@ -90,6 +92,7 @@ class BridgeService : Service() {
 
     override fun onDestroy() {
         stopped = true
+        instance = null
         connectivity.unregisterNetworkCallback(networkCallback)
         unregisterReceiver(screen)
         probes.execute { connection?.close() }
@@ -186,7 +189,11 @@ class BridgeService : Service() {
             ready = true
             connection = link
             show("Connecté à $name")
-            link.run { text -> main.post { paste(text) } }
+            probes.execute(::flush)
+            link.run { text ->
+                probes.execute { waiting = null } // La copie du Mac est plus récente.
+                main.post { paste(text) }
+            }
         } catch (e: IOException) {
             Log.i(TAG, "Connexion terminée : ${e.javaClass.simpleName}")
         } catch (e: java.security.GeneralSecurityException) {
@@ -198,8 +205,27 @@ class BridgeService : Service() {
         return ready
     }
 
+    private fun queue(text: String): Boolean {
+        val id = ByteArray(16).also(java.security.SecureRandom()::nextBytes)
+        probes.execute {
+            waiting = Message.Clip(id, text) to System.nanoTime()
+            flush()
+        }
+        if (connection == null) signal()
+        return connection != null
+    }
+
+    /** Envoie la copie en attente ; elle est oubliée après une minute sans Mac. */
+    private fun flush() {
+        val (clip, since) = waiting ?: return
+        if (System.nanoTime() - since > 60_000_000_000) { waiting = null; return }
+        val current = connection ?: return
+        runCatching { current.send(clip) }.onSuccess { waiting = null }.onFailure { current.close() }
+    }
+
     private fun paste(text: String) {
-        runCatching { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("clip-bridge", text)) }
+        lastPaste = System.nanoTime()
+        runCatching { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(ClipReader.LABEL, text)) }
             .onFailure { Log.w(TAG, "Écriture du presse-papiers refusée : ${it.javaClass.simpleName}") }
     }
 
@@ -218,6 +244,14 @@ class BridgeService : Service() {
         private const val TAG = "clip-bridge"
         private const val CHANNEL = "bridge"
         private const val EXTRA_PAIR = "pair"
+        @Volatile private var instance: BridgeService? = null
+        @Volatile private var lastPaste = System.nanoTime() - 60_000_000_000
+
+        val isRunning get() = instance != null
+        fun justPasted() = System.nanoTime() - lastPaste < 2_000_000_000
+
+        /** Envoie une copie au Mac. Vrai si le Mac est connecté. */
+        fun offer(text: String): Boolean = instance?.queue(text) ?: false
 
         fun start(context: Context, pairing: String? = null) {
             context.startForegroundService(Intent(context, BridgeService::class.java).putExtra(EXTRA_PAIR, pairing))

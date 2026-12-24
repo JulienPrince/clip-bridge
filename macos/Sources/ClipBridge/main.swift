@@ -20,6 +20,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         set { UserDefaults.standard.set(newValue, forKey: "sendToPhone") }
     }
 
+    private var receiveEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: "receiveFromPhone") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "receiveFromPhone") }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let menu = NSMenu()
@@ -33,7 +38,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         server.onChange = { [weak self] in self?.refreshIcon() }
         server.onPaired = { [weak self] name in
             self?.window?.close()
-            self?.alert("Téléphone associé", "« \(name) » recevra maintenant ce que vous copiez sur ce Mac.")
+            self?.alert("Téléphone associé", "« \(name) » est relié à ce Mac. Pour envoyer aussi ses copies ici, activez « Envoyer mes copies au Mac » sur le téléphone.")
+        }
+        server.onClip = { [weak self] text in
+            guard let self, self.receiveEnabled, !self.paused else { return }
+            self.monitor.write(text)
         }
         monitor.onDecision = { [weak self] in self?.handle($0) }
         server.start()
@@ -71,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if lastBlocked { menu.addItem(withTitle: "Dernière copie sensible : non envoyée", action: nil, keyEquivalent: "") }
         menu.addItem(.separator())
         add(menu, "Envoyer les copies au téléphone", #selector(toggleSend)).state = sendEnabled ? .on : .off
+        add(menu, "Recevoir les copies du téléphone", #selector(toggleReceive)).state = receiveEnabled ? .on : .off
         if paused {
             add(menu, "Reprendre", #selector(resume))
         } else {
@@ -105,6 +115,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if !sendEnabled { server.forgetLatest() }
         refreshIcon()
     }
+
+    @objc private func toggleReceive() { receiveEnabled.toggle() }
 
     @objc private func pause(_ sender: NSMenuItem) {
         paused = true

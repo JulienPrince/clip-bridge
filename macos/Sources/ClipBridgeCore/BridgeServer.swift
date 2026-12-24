@@ -23,6 +23,7 @@ public final class BridgeServer {
     /// Appelés sur la file principale.
     public var onChange: (() -> Void)?
     public var onPaired: ((String) -> Void)?
+    public var onClip: ((String) -> Void)?
     public private(set) var port: UInt16 = 0
 
     public init(identity: Identity, name: String, advertise: Bool = true) {
@@ -235,7 +236,11 @@ public final class BridgeServer {
             switch message {
             case .ping: send(.pong)
             case .ack(let id): server.delivered[peer] = id
-            case .clip: break // Étape 2
+            case .clip(let id, let text):
+                send(.ack(id))
+                server.latest = nil // La copie du téléphone est plus récente.
+                let callback = server.onClip
+                DispatchQueue.main.async { callback?(text) }
             case .pong, .hello: break
             }
         }

@@ -85,6 +85,21 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(ClipboardMonitor.evaluate(pb, frontApp: "com.apple.Safari"), .blocked)
     }
 
+    func testReceivedClipIsNotSentBack() {
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        let monitor = ClipboardMonitor(pasteboard: pb)
+        var decisions: [ClipboardMonitor.Decision] = []
+        monitor.onDecision = { decisions.append($0) }
+        monitor.write("du téléphone")
+        monitor.poll()
+        XCTAssertEqual(pb.string(forType: .string), "du téléphone")
+        XCTAssertTrue(decisions.isEmpty)
+        pb.clearContents(); pb.setString("du Mac", forType: .string)
+        monitor.poll()
+        XCTAssertEqual(decisions, [.send("du Mac")])
+    }
+
     func testIdentityPersistsDevices() throws {
         let store = MemoryStore(), a = try Identity(store: store)
         try a.add(.init(publicKey: Data([1]), name: "Pixel", pairedAt: Date()))

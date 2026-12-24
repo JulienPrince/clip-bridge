@@ -5,3 +5,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "clip-bridge"
 include(":app")
+include(":testpad") // Appli de test, jamais livrée

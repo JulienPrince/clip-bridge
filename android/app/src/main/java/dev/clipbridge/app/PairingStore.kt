@@ -20,6 +20,20 @@ class PairingStore(context: Context) {
         get() = prefs.getBoolean("enabled", true)
         set(value) = prefs.edit().putBoolean("enabled", value).apply()
 
+    /** Envoi du téléphone vers le Mac : désactivé tant que l'utilisateur ne l'a pas demandé. */
+    var sendEnabled: Boolean
+        get() = prefs.getBoolean("send", false)
+        set(value) = prefs.edit().putBoolean("send", value).apply()
+
+    private fun set(name: String): Set<String> = prefs.getStringSet(name, null).orEmpty()
+
+    fun isExcluded(packageName: String) = Exclusions.isExcluded(packageName, set("excluded"), set("allowed"))
+
+    fun setExcluded(packageName: String, excluded: Boolean) {
+        val (into, from) = if (excluded) "excluded" to "allowed" else "allowed" to "excluded"
+        prefs.edit().putStringSet(into, set(into) + packageName).putStringSet(from, set(from) - packageName).apply()
+    }
+
     val mac: PairedMac?
         get() {
             val key = open("mac") ?: return null

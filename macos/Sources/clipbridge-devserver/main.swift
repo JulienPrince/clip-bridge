@@ -13,5 +13,6 @@ server.onChange = {
 server.onPaired = { _ in
     server.send("Été à Noël 🎄 " + String(repeating: "abc é 🎁 ", count: 20_000))
 }
+server.onClip = { server.send("écho " + $0) }
 server.start(port: 0)
 RunLoop.main.run()

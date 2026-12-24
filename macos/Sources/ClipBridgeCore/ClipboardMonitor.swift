@@ -35,6 +35,13 @@ public final class ClipboardMonitor {
 
     public func stop() { timer?.invalidate(); timer = nil }
 
+    /// Écrit une copie reçue du téléphone, sans la lui renvoyer.
+    public func write(_ text: String) {
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        changeCount = pasteboard.changeCount
+    }
+
     func poll() {
         guard pasteboard.changeCount != changeCount else { return }
         changeCount = pasteboard.changeCount

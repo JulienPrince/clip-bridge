@@ -1,0 +1,51 @@
+-- Merging decision tree log ---
+manifest
+ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:2:1-11:12
+INJECTED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:2:1-11:12
+INJECTED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:2:1-11:12
+INJECTED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:2:1-11:12
+	package
+		INJECTED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml
+	android:versionName
+		INJECTED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml
+	android:versionCode
+		INJECTED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml
+	xmlns:android
+		ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:2:11-69
+application
+ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:3:5-10:19
+INJECTED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:3:5-10:19
+	android:extractNativeLibs
+		INJECTED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml
+	android:label
+		ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:3:18-53
+	android:allowBackup
+		ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:3:54-81
+	android:theme
+		ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:3:82-141
+activity#dev.clipbridge.testpad.PadActivity
+ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:4:9-9:20
+	android:launchMode
+		ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:4:71-101
+	android:exported
+		ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:4:47-70
+	android:name
+		ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:4:19-46
+intent-filter#action:name:android.intent.action.MAIN+category:name:android.intent.category.LAUNCHER
+ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:5:13-8:29
+action#android.intent.action.MAIN
+ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:6:17-69
+	android:name
+		ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:6:25-66
+category#android.intent.category.LAUNCHER
+ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:7:17-77
+	android:name
+		ADDED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml:7:27-74
+uses-sdk
+INJECTED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml
+INJECTED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from /Volumes/SSD-Prince/Dev/Projet/Personel/clip-bridge/android/testpad/src/main/AndroidManifest.xml

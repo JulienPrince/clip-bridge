@@ -60,6 +60,21 @@ class ProtocolTest {
         assertNull(PairingCode.parse("n'importe quoi"))
     }
 
+    @Test fun recognisesCopySignals() {
+        listOf("Copier", "copy", "Copier le lien", "Copy link address").forEach { assertTrue(it, CopySignals.isCopyButton(it)) }
+        listOf("Copyright", "Coller", "Photocopier", "", null).forEach { assertFalse("$it", CopySignals.isCopyButton(it)) }
+        listOf("Texte copié", "Copied to clipboard", "Adresse copiée.").forEach { assertTrue(it, CopySignals.isConfirmation(it)) }
+        listOf("Copier", "Message envoyé", null).forEach { assertFalse("$it", CopySignals.isConfirmation(it)) }
+    }
+
+    @Test fun sensitiveAppsAreExcludedByDefault() {
+        listOf("com.google.android.apps.walletnfcrel", "com.paypal.android.p2pmobile", "com.x8bit.bitwarden", "com.google.android.apps.authenticator2")
+            .forEach { assertTrue(it, Exclusions.isExcluded(it, emptySet(), emptySet())) }
+        assertFalse(Exclusions.isExcluded("com.whatsapp", emptySet(), emptySet()))
+        assertTrue(Exclusions.isExcluded("com.whatsapp", setOf("com.whatsapp"), emptySet()))
+        assertFalse(Exclusions.isExcluded("com.paypal.android.p2pmobile", emptySet(), setOf("com.paypal.android.p2pmobile")))
+    }
+
     /** Vraie connexion avec le serveur Swift, lancée par scripts/test-interop.sh. */
     @Test fun talksToSwiftServer() {
         val uri = System.getenv("CLIPBRIDGE_URI")
@@ -71,9 +86,9 @@ class ProtocolTest {
         fun connect(key: ByteArray, secret: ByteArray?) = BridgeConnection(Socket(code.hosts[0], code.port)).also {
             assertEquals("Mac de test", it.handshake(key, code.macKey, secret, "Pixel de test"))
         }
-        fun receive(link: BridgeConnection): String {
+        fun receive(link: BridgeConnection, wanted: (String) -> Boolean = { true }): String {
             var text: String? = null
-            runCatching { link.run(5_000) { text = it; link.close() } }
+            runCatching { link.run(5_000) { if (wanted(it)) { text = it; link.close() } } }
             return text ?: error("aucune copie reçue")
         }
 
@@ -83,6 +98,11 @@ class ProtocolTest {
         // Association, réception d'un long texte, puis reconnexion sans QR code.
         assertEquals(expected, receive(connect(phone, code.secret)))
         assertEquals(expected, receive(connect(phone, null)))
+        // Téléphone vers Mac : le serveur de test renvoie en écho ce qu'il reçoit.
+        val link = connect(phone, null)
+        val sent = "Du téléphone : ça marche 📱 " + "é".repeat(100_000)
+        link.send(Message.Clip(ByteArray(16) { 9 }, sent))
+        assertEquals("écho $sent", receive(link) { it.startsWith("écho") })
         // Le code ne sert qu'une fois.
         assertThrows(Exception::class.java) { connect(X25519.newPrivateKey(), code.secret) }
     }

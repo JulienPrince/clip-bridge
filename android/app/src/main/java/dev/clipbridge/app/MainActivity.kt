@@ -23,6 +23,8 @@ class MainActivity : Activity() {
     private lateinit var title: TextView
     private lateinit var status: TextView
     private lateinit var enabled: Switch
+    private lateinit var send: Switch
+    private lateinit var exclusions: Button
     private lateinit var pair: Button
     private lateinit var battery: Button
     private lateinit var unpair: Button
@@ -41,6 +43,12 @@ class MainActivity : Activity() {
                 if (isChecked) BridgeService.start(this@MainActivity) else BridgeService.stop(this@MainActivity)
             }
         }
+        send = Switch(this).apply {
+            text = "Envoyer mes copies au Mac"
+            textSize = 16f
+            setOnClickListener { if (isChecked) askCapture() else { store.sendEnabled = false; refresh() } }
+        }
+        exclusions = button("Applis exclues") { startActivity(Intent(this, ExclusionsActivity::class.java)) }
         pair = button("Associer mon Mac") { if (hasLocalNetwork()) scan() else askPermissions() }
         battery = button("Autoriser en arrière-plan") { askBattery() }
         unpair = button("Dissocier ce Mac") {
@@ -56,7 +64,7 @@ class MainActivity : Activity() {
                 v.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom)
                 insets
             }
-            listOf(title, status, enabled, pair, battery, unpair).forEach {
+            listOf(title, status, enabled, send, exclusions, pair, battery, unpair).forEach {
                 addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = pad / 3 })
             }
         })
@@ -83,11 +91,15 @@ class MainActivity : Activity() {
         status.text = when {
             !hasLocalNetwork() -> "Autorisez l'accès aux appareils à proximité pour joindre le Mac."
             mac == null && BridgeState.status == "Arrêté" -> "Sur le Mac, ouvrez clip-bridge puis « Associer un téléphone… »."
+            store.sendEnabled && !hasCapture() -> BridgeState.status + "\nActivez clip-bridge dans Accessibilité pour envoyer vos copies."
             else -> BridgeState.status
         }
         enabled.isChecked = store.enabled
         enabled.visibility = if (mac != null) View.VISIBLE else View.GONE
         unpair.visibility = enabled.visibility
+        send.visibility = enabled.visibility
+        send.isChecked = store.sendEnabled
+        exclusions.visibility = if (mac != null && store.sendEnabled) View.VISIBLE else View.GONE
         pair.text = if (mac == null) "Associer mon Mac" else "Associer un autre Mac"
         val ignored = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         battery.visibility = if (mac != null && !ignored) View.VISIBLE else View.GONE
@@ -107,6 +119,22 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
         refresh()
+    }
+
+    private fun hasCapture() = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+        .orEmpty().split(":").any { android.content.ComponentName.unflattenFromString(it)?.packageName == packageName }
+
+    private fun askCapture() {
+        AlertDialog.Builder(this).setTitle("Envoyer mes copies au Mac")
+            .setMessage("Android demande le service d'accessibilité pour repérer vos copies. clip-bridge lit alors le texte copié et l'envoie chiffré à votre Mac, sur le Wi-Fi.\n\n" +
+                "Il ne lit pas le contenu de l'écran. Les copies marquées sensibles et celles des applis exclues ne partent pas.")
+            .setNegativeButton("Annuler") { _, _ -> refresh() }
+            .setOnCancelListener { refresh() }
+            .setPositiveButton("Continuer") { _, _ ->
+                store.sendEnabled = true
+                refresh()
+                if (!hasCapture()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }.show()
     }
 
     @SuppressLint("BatteryLife")
