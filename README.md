@@ -37,3 +37,6 @@ swift test --package-path macos
 - Les copies marquées secrètes et celles des gestionnaires de mots de passe connus ne sont pas envoyées. Un mot de passe copié depuis une autre appli ou un site web peut l'être.
 - Sur le téléphone, les copies marquées sensibles et celles des applis exclues ne partent pas. Le service d'accessibilité ne peut ni lire le contenu de l'écran ni agir (`canRetrieveWindowContent=false`).
 - La permission Android `INTERNET` est nécessaire pour le Wi-Fi local : la limite au réseau local vient du code, pas du système.
+
+## Licence
+[MIT](LICENSE)
