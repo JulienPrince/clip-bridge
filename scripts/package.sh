@@ -9,6 +9,7 @@ MAC="dist/clip-bridge-$VERSION-mac.zip"; APK="dist/clip-bridge-$VERSION-android.
 # Signature locale anonyme : un certificat Apple Development contient l'adresse de son propriétaire.
 ditto macos/dist/clip-bridge.app "$TMP/clip-bridge.app"
 xattr -cr "$TMP/clip-bridge.app"
+strip -S "$TMP/clip-bridge.app/Contents/MacOS/ClipBridge" 2>/dev/null # Retire les chemins de compilation.
 codesign --force --options runtime --sign - "$TMP/clip-bridge.app"
 ditto -c -k --norsrc --noextattr --keepParent "$TMP/clip-bridge.app" "$MAC"
 cp android/app/build/outputs/apk/release/app-release.apk "$APK"
