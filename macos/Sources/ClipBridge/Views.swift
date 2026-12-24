@@ -131,7 +131,8 @@ private struct SettingToggle: View {
     @Binding var isOn: Bool
     var body: some View {
         HStack {
-            Label(title, systemImage: symbol)
+            Image(systemName: symbol).frame(width: 22).accessibilityHidden(true)
+            Text(title)
             Spacer()
             Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
