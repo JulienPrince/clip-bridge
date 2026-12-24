@@ -1,0 +1,29 @@
+plugins { id("com.android.application") }
+
+android {
+    namespace = "dev.clipbridge.app"
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+    defaultConfig {
+        applicationId = "dev.clipbridge.app"
+        minSdk = 34
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+    buildTypes {
+        release {
+            // Usage personnel : clé locale de ce Mac (~/.android/debug.keystore).
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    testOptions { unitTests.isReturnDefaultValues = true }
+}
+
+dependencies {
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    testImplementation("junit:junit:4.13.2")
+}

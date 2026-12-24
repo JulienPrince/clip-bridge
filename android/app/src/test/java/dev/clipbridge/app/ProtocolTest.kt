@@ -1,0 +1,89 @@
+package dev.clipbridge.app
+
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.net.InetAddress
+import java.net.Socket
+
+class ProtocolTest {
+    private fun vectors(): List<Map<String, String>> {
+        val all = mutableListOf<Map<String, String>>()
+        var current = mutableMapOf<String, String>()
+        javaClass.getResource("/noise-vectors.txt")!!.readText().lines().filter { it.isNotBlank() && !it.startsWith("#") }.forEach {
+            val key = it.substringBefore("=")
+            if (key == "end") { all += current; current = mutableMapOf() } else current[key] = it.substringAfter("=")
+        }
+        return all
+    }
+
+    private fun Map<String, String>.hex(key: String) = getValue(key).hexToByteArray()
+    private fun initiator(v: Map<String, String>) = NoiseInitiator(
+        v.hex("init_static"), v.hex("init_remote_static"), v.hex("init_prologue"), v["psk"]?.hexToByteArray(), v.hex("init_ephemeral"))
+
+    @Test fun publicNoiseVectors() {
+        assertEquals(2, vectors().size)
+        for (v in vectors()) {
+            val noise = initiator(v)
+            assertArrayEquals(v.hex("ciphertext0"), noise.writeMessage1(v.hex("payload0")))
+            val (payload, t) = noise.readMessage2(v.hex("ciphertext1"))
+            assertArrayEquals(v.hex("payload1"), payload)
+            assertArrayEquals(v.hex("handshake_hash"), t.handshakeHash)
+            for (i in 2..5) {
+                if (i % 2 == 0) assertArrayEquals(v.hex("ciphertext$i"), t.send.encrypt(v.hex("payload$i")))
+                else assertArrayEquals(v.hex("payload$i"), t.receive.decrypt(v.hex("ciphertext$i")))
+            }
+        }
+    }
+
+    @Test fun tamperedReplyIsRejected() {
+        for (v in vectors()) {
+            val noise = initiator(v)
+            noise.writeMessage1(v.hex("payload0"))
+            val reply = v.hex("ciphertext1").also { it[40] = (it[40] + 1).toByte() }
+            assertThrows(java.security.GeneralSecurityException::class.java) { noise.readMessage2(reply) }
+        }
+    }
+
+    @Test fun onlyPrivateAddresses() {
+        listOf("10.0.0.1", "172.16.0.1", "172.31.9.9", "192.168.1.5", "169.254.1.1").forEach { assertNotNull(it, LocalAddress.parse(it)) }
+        listOf("8.8.8.8", "172.32.0.1", "172.15.0.1", "192.169.0.1", "exemple.fr", "1.2.3", "::1").forEach { assertNull(it, LocalAddress.parse(it)) }
+        assertFalse(LocalAddress.isPrivate(InetAddress.getByAddress(byteArrayOf(8, 8, 8, 8))))
+    }
+
+    @Test fun pairingCodeRejectsInternetAndGarbage() {
+        val key = "A".repeat(43)
+        fun code(host: String) = PairingCode.parse("clipbridge://pair?v=1&k=$key&s=$key&p=47823&h=$host&n=Mon%20Mac")
+        assertEquals("Mon Mac", code("192.168.1.2")!!.macName)
+        assertNull(code("8.8.8.8"))
+        assertNull(PairingCode.parse("https://exemple.fr"))
+        assertNull(PairingCode.parse("n'importe quoi"))
+    }
+
+    /** Vraie connexion avec le serveur Swift, lancée par scripts/test-interop.sh. */
+    @Test fun talksToSwiftServer() {
+        val uri = System.getenv("CLIPBRIDGE_URI")
+        assumeTrue("CLIPBRIDGE_URI absent", !uri.isNullOrBlank())
+        val code = PairingCode.parse(uri!!)!!
+        val expected = "Été à Noël 🎄 " + "abc é 🎁 ".repeat(20_000)
+        val phone = X25519.newPrivateKey()
+
+        fun connect(key: ByteArray, secret: ByteArray?) = BridgeConnection(Socket(code.hosts[0], code.port)).also {
+            assertEquals("Mac de test", it.handshake(key, code.macKey, secret, "Pixel de test"))
+        }
+        fun receive(link: BridgeConnection): String {
+            var text: String? = null
+            runCatching { link.run(5_000) { text = it; link.close() } }
+            return text ?: error("aucune copie reçue")
+        }
+
+        // Mauvais secret et téléphone inconnu : refusés.
+        assertThrows(Exception::class.java) { connect(phone, ByteArray(32)) }
+        assertThrows(Exception::class.java) { connect(phone, null) }
+        // Association, réception d'un long texte, puis reconnexion sans QR code.
+        assertEquals(expected, receive(connect(phone, code.secret)))
+        assertEquals(expected, receive(connect(phone, null)))
+        // Le code ne sert qu'une fois.
+        assertThrows(Exception::class.java) { connect(X25519.newPrivateKey(), code.secret) }
+    }
+}
