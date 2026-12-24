@@ -7,12 +7,13 @@
 	<key>CFBundleExecutable</key><string>ClipBridge</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>0.3.0</string>
-	<key>CFBundleVersion</key><string>4</string>
+	<key>CFBundleShortVersionString</key><string>0.4.0</string>
+	<key>CFBundleVersion</key><string>5</string>
 	<key>CFBundleDevelopmentRegion</key><string>fr</string>
 	<key>LSMinimumSystemVersion</key><string>14.0</string>
 	<key>LSUIElement</key><true/>
 	<key>NSLocalNetworkUsageDescription</key><string>clip-bridge envoie vos copies à votre téléphone sur le même Wi-Fi, sans passer par Internet.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>clip-bridge utilise le Bluetooth pour échanger vos copies avec votre téléphone quand le Wi-Fi ne marche pas.</string>
 	<key>NSBonjourServices</key><array><string>_clipbridge._tcp</string></array>
 </dict>
 </plist>

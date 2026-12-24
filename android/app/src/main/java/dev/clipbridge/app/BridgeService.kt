@@ -1,10 +1,12 @@
 package dev.clipbridge.app
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -24,7 +26,11 @@ import android.util.Log
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 /** État partagé avec l'écran principal. */
 object BridgeState {
@@ -33,11 +39,14 @@ object BridgeState {
         private set
     @Volatile var connected = false
         private set
+    @Volatile var overBluetooth = false
+        private set
     @Volatile var listener: (() -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
-    fun set(value: String, connected: Boolean = false) {
+    fun set(value: String, connected: Boolean = false, overBluetooth: Boolean = false) {
         status = value
         this.connected = connected
+        this.overBluetooth = overBluetooth
         main.post { listener?.invoke() }
     }
 }
@@ -53,16 +62,19 @@ class BridgeService : Service() {
     private var wake = false
     @Volatile private var stopped = false
     @Volatile private var asleep = false
-    private var nap: java.util.concurrent.ScheduledFuture<*>? = null
+    private var nap: ScheduledFuture<*>? = null
     @Volatile private var pending: PairingCode? = null
     @Volatile private var connection: BridgeConnection? = null
+    @Volatile private var overBluetooth = false
+    private val checkingWifi = AtomicBoolean()
+    private lateinit var bluetooth: BluetoothFinder
     private var waiting: Pair<Message.Clip, Long>? = null // Utilisé seulement sur « probes ».
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) { synchronized(lock) { wifi = network }; signal() }
+        override fun onAvailable(network: Network) { synchronized(lock) { wifi = network }; signal(); preferWifi() }
         override fun onLost(network: Network) {
             val current = synchronized(lock) { (wifi == network).also { if (it) wifi = null } }
-            if (current) probes.execute { connection?.close() }
+            if (current && !overBluetooth) probes.execute { connection?.close() }
         }
     }
 
@@ -72,6 +84,7 @@ class BridgeService : Service() {
                 asleep = false
                 nap?.cancel(false)
                 probe()
+                preferWifi()
             } else {
                 nap?.cancel(false)
                 nap = probes.schedule({ asleep = true; connection?.close(); signal() }, NAP_SECONDS, TimeUnit.SECONDS)
@@ -79,11 +92,16 @@ class BridgeService : Service() {
         }
     }
 
+    private val bluetoothState = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = signal()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         store = PairingStore(this)
+        bluetooth = BluetoothFinder(this)
         instance = this
         connectivity = getSystemService(ConnectivityManager::class.java)
         getSystemService(NotificationManager::class.java)
@@ -93,6 +111,7 @@ class BridgeService : Service() {
             .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
         connectivity.registerNetworkCallback(request, networkCallback)
         registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }, RECEIVER_NOT_EXPORTED)
+        registerReceiver(bluetoothState, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), RECEIVER_NOT_EXPORTED)
         asleep = !getSystemService(android.os.PowerManager::class.java).isInteractive
     }
 
@@ -112,6 +131,7 @@ class BridgeService : Service() {
         instance = null
         connectivity.unregisterNetworkCallback(networkCallback)
         unregisterReceiver(screen)
+        unregisterReceiver(bluetoothState)
         probes.execute { connection?.close() }
         probes.shutdown()
         worker?.interrupt()
@@ -131,6 +151,32 @@ class BridgeService : Service() {
         }
     }
 
+    /** Connecté en Bluetooth : revient en Wi-Fi si le Mac y répond. La liaison Bluetooth n'est coupée qu'après vérification. */
+    private fun preferWifi() {
+        if (!overBluetooth || !checkingWifi.compareAndSet(false, true)) return
+        thread(name = "clip-bridge-wifi") {
+            try {
+                val network = synchronized(lock) { wifi } ?: return@thread
+                val mac = store.mac ?: return@thread
+                val known = LocalAddress.parse(mac.host)?.let { InetSocketAddress(it, mac.port) }
+                val address = known?.takeIf { answers(network, it) }
+                    ?: MacFinder(this).find(mac.key, network)?.takeIf { LocalAddress.isPrivate(it.address) && answers(network, it) }
+                if (address != null && overBluetooth) {
+                    store.saveAddress(address.address.hostAddress.orEmpty(), address.port)
+                    signal()
+                    connection?.close()
+                }
+            } finally {
+                checkingWifi.set(false)
+            }
+        }
+    }
+
+    private fun answers(network: Network, address: InetSocketAddress) =
+        runCatching { network.socketFactory.createSocket().use { it.connect(address, 3_000) } }.isSuccess
+
+    private fun canUseBluetooth() = store.bluetooth && bluetooth.usable
+
     private fun loop() {
         var delay = 1_000L
         while (!stopped) {
@@ -140,13 +186,14 @@ class BridgeService : Service() {
                     wifi
                 }
                 // Écran éteint : aucune connexion, donc aucun réveil du téléphone. Le Mac renvoie sa dernière copie au retour.
-                if (network == null || asleep) {
+                if (asleep || (network == null && (pending != null || !canUseBluetooth()))) {
                     show(if (asleep) "En veille, reprise à l'allumage de l'écran" else "En attente du Wi-Fi")
                     pause(0)
                     delay = 1_000
                     continue
                 }
-                val connected = attempt(network)
+                val connected = (network != null && attempt(network)) ||
+                    (!stopped && !asleep && pending == null && canUseBluetooth() && attemptBluetooth())
                 if (stopped) return
                 if (asleep) continue
                 if (connected) delay = 1_000
@@ -192,24 +239,78 @@ class BridgeService : Service() {
     /** Vrai si la connexion a été établie, même si elle s'est terminée ensuite. */
     private fun open(network: Network, address: InetSocketAddress, macKey: ByteArray, code: PairingCode?): Boolean {
         if (!LocalAddress.isPrivate(address.address)) return false
-        var ready = false
         val socket = network.socketFactory.createSocket()
         try {
             socket.tcpNoDelay = true
             socket.connect(address, 3_000)
-            val link = BridgeConnection(socket)
-            val name = link.handshake(store.staticKey(), macKey, code?.secret, Build.MODEL)
+        } catch (e: IOException) {
+            Log.i(TAG, "Wi-Fi : ${e.javaClass.simpleName}")
+            runCatching { socket.close() }
+            return false
+        }
+        return talk(BridgeConnection(socket), macKey, code?.secret) { name ->
+            val host = address.address.hostAddress.orEmpty()
             if (code != null) {
-                store.save(PairedMac(macKey, name, address.address.hostAddress.orEmpty(), address.port))
+                store.save(PairedMac(macKey, name, host, address.port))
                 pending = null
             } else {
-                store.saveAddress(address.address.hostAddress.orEmpty(), address.port)
+                store.saveAddress(host, address.port)
             }
-            ready = true
+        }
+    }
+
+    @SuppressLint("MissingPermission") // Vérifiée par canUseBluetooth.
+    private fun attemptBluetooth(): Boolean {
+        val mac = store.mac ?: return false
+        show("Recherche du Mac en Bluetooth…")
+        try {
+            val found = bluetooth.find(mac.key) { stopped || asleep || pending != null || !store.bluetooth } ?: return false
+            val socket = found.device.createInsecureL2capChannel(found.channel) // Le chiffrement vient de Noise.
+            val limit = probes.schedule({ runCatching { socket.close() } }, 10, TimeUnit.SECONDS)
+            try {
+                socket.connect()
+            } catch (e: IOException) {
+                Log.i(TAG, "Bluetooth : ${e.javaClass.simpleName}")
+                runCatching { socket.close() }
+                return false
+            } finally {
+                limit.cancel(false)
+                found.release()
+            }
+            overBluetooth = true
+            return talk(BridgeConnection(socket.inputStream, socket.outputStream, {}, socket::close), mac.key, null) {}
+        } catch (e: SecurityException) { // Autorisation retirée entre-temps.
+            return false
+        } finally {
+            overBluetooth = false
+        }
+    }
+
+    /** Négocie puis échange jusqu'à la coupure. Vrai si la connexion a été établie. */
+    private fun talk(link: BridgeConnection, macKey: ByteArray, secret: ByteArray?, onReady: (String) -> Unit): Boolean {
+        val bluetooth = overBluetooth
+        val ready = AtomicBoolean()
+        var beat: ScheduledFuture<*>? = null
+        try {
+            // Une socket Bluetooth n'a pas de délai de lecture : le silence est surveillé ici.
+            if (bluetooth) probes.schedule({ if (!ready.get()) link.close() }, 8, TimeUnit.SECONDS)
+            val name = link.handshake(store.staticKey(), macKey, secret, Build.MODEL)
+            onReady(name)
+            ready.set(true)
             connection = link
+            if (asleep) return true
             show("Connecté à $name", true)
+            Log.i(TAG, if (bluetooth) "Connecté en Bluetooth" else "Connecté en Wi-Fi")
+            if (bluetooth) {
+                beat = probes.scheduleWithFixedDelay({
+                    val silence = System.nanoTime() - link.lastReceived
+                    if (silence > 100_000_000_000) link.close()
+                    else if (silence > 40_000_000_000) runCatching { link.send(Message.Ping) }.onFailure { link.close() }
+                }, 50, 50, TimeUnit.SECONDS)
+                preferWifi() // Le Wi-Fi a pu revenir pendant la connexion.
+            }
             probes.execute(::flush)
-            link.run { text ->
+            link.run(onAck = { id -> probes.execute { if (waiting?.first?.id.contentEquals(id)) waiting = null } }) { text ->
                 probes.execute { waiting = null } // La copie du Mac est plus récente.
                 main.post { paste(text) }
             }
@@ -217,11 +318,14 @@ class BridgeService : Service() {
             Log.i(TAG, "Connexion terminée : ${e.javaClass.simpleName}")
         } catch (e: java.security.GeneralSecurityException) {
             Log.w(TAG, "Connexion refusée : ${e.javaClass.simpleName}")
+        } catch (e: RejectedExecutionException) {
+            Log.i(TAG, "Service arrêté")
         } finally {
             connection = null
-            runCatching { socket.close() }
+            beat?.cancel(false)
+            link.close()
         }
-        return ready
+        return ready.get()
     }
 
     private fun queue(text: String): Boolean {
@@ -234,12 +338,12 @@ class BridgeService : Service() {
         return connection != null
     }
 
-    /** Envoie la copie en attente ; elle est oubliée après une minute sans Mac. */
+    /** Envoie la copie en attente. Gardée jusqu'à la réponse du Mac, une minute au plus, pour survivre à une coupure. */
     private fun flush() {
         val (clip, since) = waiting ?: return
         if (System.nanoTime() - since > 60_000_000_000) { waiting = null; return }
         val current = connection ?: return
-        runCatching { current.send(clip) }.onSuccess { waiting = null }.onFailure { current.close() }
+        runCatching { current.send(clip) }.onFailure { current.close() }
     }
 
     private fun paste(text: String) {
@@ -250,7 +354,7 @@ class BridgeService : Service() {
 
     private fun show(status: String, connected: Boolean = false) {
         if (stopped) return
-        BridgeState.set(status, connected)
+        BridgeState.set(status, connected, overBluetooth)
         getSystemService(NotificationManager::class.java).notify(1, notification(status))
     }
 
@@ -275,6 +379,13 @@ class BridgeService : Service() {
 
         fun start(context: Context, pairing: String? = null) {
             context.startForegroundService(Intent(context, BridgeService::class.java).putExtra(EXTRA_PAIR, pairing))
+        }
+
+        /** Après un changement du réglage ou de l'autorisation Bluetooth. */
+        fun bluetoothChanged() {
+            val service = instance ?: return
+            if (service.overBluetooth && !service.canUseBluetooth()) service.probes.execute { service.connection?.close() }
+            service.signal()
         }
 
         fun stop(context: Context) = context.stopService(Intent(context, BridgeService::class.java))

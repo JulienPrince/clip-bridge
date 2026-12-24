@@ -75,6 +75,11 @@ class ProtocolTest {
         assertFalse(Exclusions.isExcluded("com.paypal.android.p2pmobile", emptySet(), setOf("com.paypal.android.p2pmobile")))
     }
 
+    /** Même valeur attendue côté Mac (CoreTests.swift). */
+    @Test fun bluetoothServiceId() {
+        assertEquals("0de732b7-d3fc-018f-4f28-c2de8b92dea0", bluetoothServiceId(ByteArray(32) { 7 }).toString())
+    }
+
     /** Vraie connexion avec le serveur Swift, lancée par scripts/test-interop.sh. */
     @Test fun talksToSwiftServer() {
         val uri = System.getenv("CLIPBRIDGE_URI")
@@ -102,7 +107,11 @@ class ProtocolTest {
         val link = connect(phone, null)
         val sent = "Du téléphone : ça marche 📱 " + "é".repeat(100_000)
         link.send(Message.Clip(ByteArray(16) { 9 }, sent))
-        assertEquals("écho $sent", receive(link) { it.startsWith("écho") })
+        var acked: ByteArray? = null
+        var echo: String? = null
+        runCatching { link.run(5_000, onAck = { acked = it }) { if (it.startsWith("écho")) { echo = it; link.close() } } }
+        assertEquals("écho $sent", echo)
+        assertArrayEquals(ByteArray(16) { 9 }, acked)
         // Le code ne sert qu'une fois.
         assertThrows(Exception::class.java) { connect(X25519.newPrivateKey(), code.secret) }
     }

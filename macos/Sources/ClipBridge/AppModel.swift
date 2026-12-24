@@ -8,12 +8,15 @@ final class AppModel: ObservableObject {
     enum Status { case noDevice, paused, waiting, connected }
 
     @Published private(set) var devices: [PairedDevice] = []
-    @Published private(set) var connected: Set<Data> = []
+    @Published private(set) var links: [Data: BridgeServer.Link] = [:]
+    @Published private(set) var bluetoothProblem: BluetoothProblem?
     @Published private(set) var paused = false
     @Published private(set) var lastBlocked = false
     @Published private(set) var opensAtLogin = SMAppService.mainApp.status == .enabled
     @Published var sends: Bool { didSet { UserDefaults.standard.set(sends, forKey: "sendToPhone"); if !sends { server?.forgetLatest() }; refresh() } }
     @Published var receives: Bool { didSet { UserDefaults.standard.set(receives, forKey: "receiveFromPhone") } }
+
+    @Published var usesBluetooth: Bool { didSet { UserDefaults.standard.set(usesBluetooth, forKey: "bluetooth"); refresh() } }
 
     private let identity: Identity
     private var server: BridgeServer?
@@ -28,10 +31,11 @@ final class AppModel: ObservableObject {
         self.identity = identity
         sends = UserDefaults.standard.object(forKey: "sendToPhone") as? Bool ?? true
         receives = UserDefaults.standard.object(forKey: "receiveFromPhone") as? Bool ?? true
+        usesBluetooth = UserDefaults.standard.object(forKey: "bluetooth") as? Bool ?? true
         devices = identity.devices
     }
 
-    var status: Status { paused ? .paused : devices.isEmpty ? .noDevice : connected.isEmpty ? .waiting : .connected }
+    var status: Status { paused ? .paused : devices.isEmpty ? .noDevice : links.isEmpty ? .waiting : .connected }
 
     func start() {
         let server = BridgeServer(identity: identity, name: Host.current().localizedName ?? "Mac")
@@ -42,6 +46,7 @@ final class AppModel: ObservableObject {
             guard let self, self.receives, !self.paused else { return }
             self.monitor.write(text)
         }
+        server.onBluetoothProblem = { [weak self] in self?.bluetoothProblem = $0 }
         monitor.onDecision = { [weak self] in self?.handle($0) }
         server.start()
         let center = NSWorkspace.shared.notificationCenter
@@ -59,8 +64,10 @@ final class AppModel: ObservableObject {
     private func refresh() {
         guard let server else { return }
         devices = identity.devices
-        connected = server.connectedKeys
-        if paused || !sends || screenAsleep || devices.isEmpty { monitor.stop() } else { monitor.start(interval: connected.isEmpty ? 1.5 : 0.5) }
+        links = server.links
+        // Visible même si le Wi-Fi semble connecté : une coupure côté téléphone n'est vue qu'après quelques minutes.
+        server.setBluetooth(on: usesBluetooth && !devices.isEmpty, visible: !paused && !screenAsleep && !links.values.contains(.bluetooth))
+        if paused || !sends || screenAsleep || devices.isEmpty { monitor.stop() } else { monitor.start(interval: links.isEmpty ? 1.5 : 0.5) }
         onRefresh?()
     }
 

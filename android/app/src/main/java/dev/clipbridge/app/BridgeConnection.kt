@@ -2,14 +2,23 @@ package dev.clipbridge.app
 
 import java.io.DataInputStream
 import java.io.EOFException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.ProtocolException
 import java.net.Socket
 import java.net.SocketTimeoutException
 
-/** Une connexion chiffrée avec le Mac, sur une socket déjà ouverte. Aucune dépendance Android. */
-class BridgeConnection(private val socket: Socket) {
-    private val input = DataInputStream(socket.getInputStream().buffered())
-    private val output = socket.getOutputStream()
+/** Une connexion chiffrée avec le Mac, sur un flux déjà ouvert. Aucune dépendance Android. */
+class BridgeConnection(
+    input: InputStream,
+    private val output: OutputStream,
+    /** Délai maximal d'une lecture ; sans effet en Bluetooth, où BridgeService surveille le silence. */
+    private val setTimeout: (Int) -> Unit,
+    private val closer: () -> Unit,
+) {
+    constructor(socket: Socket) : this(socket.getInputStream(), socket.getOutputStream(), { socket.soTimeout = it }, socket::close)
+
+    private val input = DataInputStream(input.buffered())
     private lateinit var transport: NoiseTransport
     private val assembler = Wire.Assembler()
     @Volatile var lastReceived = System.nanoTime()
@@ -17,7 +26,7 @@ class BridgeConnection(private val socket: Socket) {
 
     /** Négocie le chiffrement et renvoie le nom du Mac. Le Mac est authentifié par sa clé. */
     fun handshake(staticKey: ByteArray, macKey: ByteArray, secret: ByteArray?, deviceName: String): String {
-        socket.soTimeout = 8_000
+        setTimeout(8_000)
         val prologue = Wire.MAGIC + (if (secret != null) 0 else 1).toByte()
         val noise = NoiseInitiator(staticKey, macKey, prologue, secret)
         output.write(prologue + Wire.frame(noise.writeMessage1()))
@@ -42,10 +51,10 @@ class BridgeConnection(private val socket: Socket) {
     }
 
     /** Lit jusqu'à la coupure. Envoie un ping après un silence, abandonne au deuxième. */
-    fun run(idleMs: Int = 50_000, onClip: (String) -> Unit) {
+    fun run(idleMs: Int = 50_000, onAck: (ByteArray) -> Unit = {}, onClip: (String) -> Unit) {
         var silent = 0
         while (true) {
-            socket.soTimeout = idleMs
+            setTimeout(idleMs)
             val first = try {
                 input.read()
             } catch (e: SocketTimeoutException) {
@@ -53,17 +62,18 @@ class BridgeConnection(private val socket: Socket) {
                 send(Message.Ping)
                 continue
             }
-            socket.soTimeout = 15_000
+            setTimeout(15_000)
             val chunk = transport.receive.decrypt(readFrame(first))
             silent = 0
             lastReceived = System.nanoTime()
             when (val message = assembler.add(chunk)) {
                 is Message.Clip -> { onClip(message.text); send(Message.Ack(message.id)) }
+                is Message.Ack -> onAck(message.id)
                 Message.Ping -> send(Message.Pong)
                 else -> Unit
             }
         }
     }
 
-    fun close() = runCatching { socket.close() }
+    fun close() = runCatching { closer() }
 }

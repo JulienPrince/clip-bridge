@@ -6,6 +6,8 @@ import os
 private let log = Logger(subsystem: "dev.clipbridge.mac", category: "server")
 
 public final class BridgeServer {
+    public enum Link { case wifi, bluetooth }
+
     public static let defaultPort: UInt16 = 47823
     static let resendWindow: TimeInterval = 1800
 
@@ -17,6 +19,8 @@ public final class BridgeServer {
     private var offer: PairingOffer?
     private var latest: (id: Data, text: String, date: Date)?
     private var delivered: [Data: Data] = [:]
+    private var lastClip: [Data: Data] = [:]
+    private lazy var bluetooth = makeBluetooth()
     private var running = false
     private let advertise: Bool
 
@@ -24,6 +28,7 @@ public final class BridgeServer {
     public var onChange: (() -> Void)?
     public var onPaired: ((String) -> Void)?
     public var onClip: ((String) -> Void)?
+    public var onBluetoothProblem: ((BluetoothProblem?) -> Void)?
     public private(set) var port: UInt16 = 0
 
     public init(identity: Identity, name: String, advertise: Bool = true) {
@@ -84,10 +89,32 @@ public final class BridgeServer {
     }
 
     private func accept(_ connection: NWConnection) {
-        guard LocalNetwork.isPrivate(connection.endpoint), sessions.count < 8 else { return connection.cancel() }
-        let session = Session(connection: connection, server: self)
+        guard LocalNetwork.isPrivate(connection.endpoint) else { return connection.cancel() }
+        accept(NetworkChannel(connection))
+    }
+
+    func accept(_ channel: Channel) {
+        guard sessions.count < 8 else { return channel.cancel() }
+        let session = Session(channel: channel, server: self)
         sessions[ObjectIdentifier(session)] = session
         session.start()
+    }
+
+    // MARK: - Bluetooth
+
+    /// `on` : module activé. `visible` : le Mac s'annonce aux téléphones à portée.
+    public func setBluetooth(on: Bool, visible: Bool) {
+        queue.async {
+            self.bluetooth.set(on: on, visible: visible)
+            if !on { self.sessions.values.filter { $0.channel.link == .bluetooth }.forEach { $0.close() } }
+        }
+    }
+
+    private func makeBluetooth() -> BluetoothListener {
+        let listener = BluetoothListener(publicKey: identity.key.publicKey.rawRepresentation, queue: queue)
+        listener.onChannel = { [weak self] in if let channel = BluetoothChannel($0) { self?.accept(channel) } }
+        listener.onProblem = { [weak self] problem in DispatchQueue.main.async { self?.onBluetoothProblem?(problem) } }
+        return listener
     }
 
     // MARK: - Association
@@ -106,11 +133,15 @@ public final class BridgeServer {
         try identity.remove(publicKey)
         queue.async {
             self.delivered[publicKey] = nil
+            self.lastClip[publicKey] = nil
             self.sessions.values.filter { $0.peer == publicKey }.forEach { $0.close() }
         }
     }
 
-    public var connectedKeys: Set<Data> { queue.sync { Set(sessions.values.filter(\.ready).map(\.peer)) } }
+    /// Téléphones connectés, avec le chemin utilisé.
+    public var links: [Data: Link] {
+        queue.sync { Dictionary(sessions.values.filter(\.ready).map { ($0.peer, $0.channel.link) }, uniquingKeysWith: { first, _ in first }) }
+    }
 
     // MARK: - Envoi
 
@@ -135,7 +166,7 @@ public final class BridgeServer {
     // MARK: - Session
 
     private final class Session {
-        let connection: NWConnection
+        let channel: Channel
         unowned let server: BridgeServer
         private var transport: NoiseTransport?
         private var assembler = Wire.Assembler()
@@ -146,19 +177,13 @@ public final class BridgeServer {
         private var closed = false
         private var lastSeen = Date()
 
-        init(connection: NWConnection, server: BridgeServer) {
-            self.connection = connection
+        init(channel: Channel, server: BridgeServer) {
+            self.channel = channel
             self.server = server
         }
 
         func start() {
-            connection.stateUpdateHandler = { [weak self] state in
-                switch state {
-                case .failed, .cancelled: self?.close()
-                default: break
-                }
-            }
-            connection.start(queue: server.queue)
+            channel.start(queue: server.queue) { [weak self] in self?.close() }
             server.queue.asyncAfter(deadline: .now() + 10) { [weak self] in
                 if let self, !self.ready { self.close() }
             }
@@ -166,9 +191,9 @@ public final class BridgeServer {
         }
 
         private func read(_ count: Int, _ next: @escaping (Data) throws -> Void) {
-            connection.receive(minimumIncompleteLength: count, maximumLength: count) { [weak self] data, _, _, error in
+            channel.read(count) { [weak self] data in
                 guard let self, !self.closed else { return }
-                guard error == nil, let data, data.count == count else { return self.close() }
+                guard let data else { return self.close() }
                 do { try next(data) } catch { self.fail() }
             }
         }
@@ -185,7 +210,8 @@ public final class BridgeServer {
             guard data.prefix(4) == Wire.magic, let mode = data.last, mode <= 1 else { throw NoiseError.malformed }
             pairing = mode == 0
             if pairing {
-                guard let offer = server.offer, offer.isValid() else { throw NoiseError.authentication }
+                // L'association reste en Wi-Fi : le Bluetooth n'accepte que les téléphones déjà associés.
+                guard channel.link == .wifi, let offer = server.offer, offer.isValid() else { throw NoiseError.authentication }
                 pairingSecret = offer.secret
             }
             let handshake = NoiseResponder(staticKey: server.identity.key, prologue: Data(data), psk: pairingSecret)
@@ -225,7 +251,7 @@ public final class BridgeServer {
                 }
                 server.sessions.values.filter { $0 !== self && $0.peer == peer && $0.ready }.forEach { $0.close() }
                 ready = true
-                log.notice("Téléphone connecté")
+                log.notice("Téléphone connecté (\(self.channel.link == .wifi ? "Wi-Fi" : "Bluetooth", privacy: .public))")
                 send(.hello(server.name))
                 server.deliver(to: self)
                 server.notify()
@@ -237,6 +263,9 @@ public final class BridgeServer {
             case .ack(let id): server.delivered[peer] = id
             case .clip(let id, let text):
                 send(.ack(id))
+                // Même copie renvoyée après une coupure : déjà reçue.
+                guard server.lastClip[peer] != id else { return }
+                server.lastClip[peer] = id
                 server.latest = nil // La copie du téléphone est plus récente.
                 let callback = server.onClip
                 DispatchQueue.main.async { callback?(text) }
@@ -257,7 +286,7 @@ public final class BridgeServer {
         }
 
         private func write(_ data: Data) {
-            connection.send(content: data, completion: .contentProcessed { [weak self] in if $0 != nil { self?.close() } })
+            channel.write(data) { [weak self] in self?.close() }
         }
 
         private func fail() {
@@ -269,8 +298,7 @@ public final class BridgeServer {
         func close() {
             guard !closed else { return }
             closed = true
-            connection.stateUpdateHandler = nil
-            connection.cancel()
+            channel.cancel()
             server.sessions[ObjectIdentifier(self)] = nil
             server.notify()
         }

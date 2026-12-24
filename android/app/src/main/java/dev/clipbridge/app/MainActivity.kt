@@ -34,6 +34,11 @@ class MainActivity : Activity() {
             if (store.enabled) BridgeService.start(this) else BridgeService.stop(this)
         }
         onClick(R.id.row_send) { if (store.sendEnabled) store.sendEnabled = false else askCapture() }
+        onClick(R.id.row_bluetooth) {
+            store.bluetooth = !store.bluetooth
+            BridgeService.bluetoothChanged()
+            if (store.bluetooth && !BluetoothFinder.isAllowed(this)) askBluetooth()
+        }
         onClick(R.id.row_exclusions) { startActivity(Intent(this, ExclusionsActivity::class.java)) }
         onClick(R.id.row_other) { scan() }
         onClick(R.id.row_unpair) { askUnpair() }
@@ -63,6 +68,7 @@ class MainActivity : Activity() {
             mac == null -> "Associer mon Mac" to ::scan
             store.sendEnabled && !hasCapture() -> "Activer dans Accessibilité" to ::openAccessibility
             asleepBattery -> "Autoriser en arrière-plan" to ::askBattery
+            store.bluetooth && !BluetoothFinder.isAllowed(this) -> "Autoriser le Bluetooth" to ::askBluetooth
             else -> null to {}
         }
         findViewById<Button>(R.id.action).apply {
@@ -81,6 +87,7 @@ class MainActivity : Activity() {
             !hasLocalNetwork() -> "clip-bridge en a besoin pour joindre le Mac sur le Wi-Fi."
             mac == null -> "Sur le Mac, cliquez sur l'icône clip-bridge, puis « Associer un téléphone »."
             store.sendEnabled && !hasCapture() -> "Pour envoyer vos copies, activez clip-bridge dans la page Accessibilité."
+            BridgeState.connected -> mac.name + if (BridgeState.overBluetooth) " · en Bluetooth" else " · en Wi-Fi"
             else -> mac.name
         }
         findViewById<View>(R.id.dot).backgroundTintList = ColorStateList.valueOf(getColor(if (BridgeState.connected) R.color.accent else R.color.line))
@@ -88,6 +95,8 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.row_exclusions).visibility = if (store.sendEnabled) View.VISIBLE else View.GONE
         findViewById<Switch>(R.id.receive).isChecked = store.enabled
         findViewById<Switch>(R.id.send).isChecked = store.sendEnabled
+        findViewById<Switch>(R.id.bluetooth).isChecked = store.bluetooth
+        findViewById<View>(R.id.row_bluetooth).stateDescription = if (store.bluetooth) "Activé" else "Désactivé"
         findViewById<View>(R.id.row_receive).stateDescription = if (store.enabled) "Activé" else "Désactivé"
         findViewById<View>(R.id.row_send).stateDescription = if (store.sendEnabled) "Activé" else "Désactivé"
     }
@@ -110,8 +119,16 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
+        if (code == BLUETOOTH) {
+            if (BluetoothFinder.isAllowed(this)) BridgeService.bluetoothChanged()
+            // Refus définitif : Android n'affiche plus la demande, il reste la page de l'appli.
+            else if (results.isNotEmpty() && !shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT))
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
         refresh()
     }
+
+    private fun askBluetooth() = requestPermissions(BluetoothFinder.PERMISSIONS, BLUETOOTH)
 
     private fun askCapture() {
         AlertDialog.Builder(this).setTitle("Envoyer mes copies au Mac")
@@ -152,6 +169,8 @@ class MainActivity : Activity() {
         BridgeService.start(this, content)
     }
 }
+
+private const val BLUETOOTH = 2
 
 /** Ajoute la place des barres système à la marge déjà prévue. */
 fun View.padForSystemBars() {

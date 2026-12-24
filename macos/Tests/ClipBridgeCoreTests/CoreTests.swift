@@ -100,6 +100,35 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(decisions, [.send("du Mac")])
     }
 
+    /// Même valeur attendue côté Android (ProtocolTest.kt).
+    func testBluetoothServiceID() {
+        XCTAssertEqual(BluetoothListener.serviceID(publicKey: Data(repeating: 7, count: 32)).uuidString, "0DE732B7-D3FC-018F-4F28-C2DE8B92DEA0")
+    }
+
+    func testPairingIsRefusedOverBluetooth() throws {
+        final class Fake: Channel {
+            let link: BridgeServer.Link
+            var incoming = Data(), waiting = false, cancelled = false
+            init(_ link: BridgeServer.Link) { self.link = link }
+            func start(queue: DispatchQueue, onClose: @escaping () -> Void) {}
+            func read(_ count: Int, _ done: @escaping (Data?) -> Void) {
+                guard incoming.count >= count else { waiting = true; return }
+                let data = Data(incoming.prefix(count)); incoming = Data(incoming.dropFirst(count)); done(data)
+            }
+            func write(_ data: Data, onError: @escaping () -> Void) {}
+            func cancel() { cancelled = true }
+        }
+        let server = BridgeServer(identity: try Identity(store: MemoryStore()), name: "Mac", advertise: false)
+        _ = server.beginPairing(hosts: ["127.0.0.1"])
+        for link in [BridgeServer.Link.wifi, .bluetooth] {
+            let fake = Fake(link)
+            fake.incoming = Data("CLB1".utf8) + [0]
+            server.accept(fake)
+            XCTAssertEqual(fake.cancelled, link == .bluetooth)
+            XCTAssertEqual(fake.waiting, link == .wifi)
+        }
+    }
+
     func testIdentityPersistsDevices() throws {
         let store = MemoryStore(), a = try Identity(store: store)
         try a.add(.init(publicKey: Data([1]), name: "Pixel", pairedAt: Date()))

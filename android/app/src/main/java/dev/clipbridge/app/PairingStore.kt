@@ -25,6 +25,11 @@ class PairingStore(context: Context) {
         get() = prefs.getBoolean("send", false)
         set(value) = prefs.edit().putBoolean("send", value).apply()
 
+    /** Bluetooth en secours quand le Wi-Fi ne marche pas. */
+    var bluetooth: Boolean
+        get() = prefs.getBoolean("bluetooth", true)
+        set(value) = prefs.edit().putBoolean("bluetooth", value).apply()
+
     private fun set(name: String): Set<String> = prefs.getStringSet(name, null).orEmpty()
 
     fun isExcluded(packageName: String) = Exclusions.isExcluded(packageName, set("excluded"), set("allowed"))

@@ -39,6 +39,13 @@
                     </LinearLayout>
                     <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_chevron" android:tint="@color/muted" android:contentDescription="@null" />
                 </LinearLayout>
+                <LinearLayout android:id="@+id/row_bluetooth" style="@style/Row">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView style="@style/Text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bluetooth en secours" android:textColor="@color/text" />
+                        <TextView style="@style/Muted" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Quand le Wi-Fi ne marche pas" />
+                    </LinearLayout>
+                    <Switch android:id="@+id/bluetooth" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:clickable="false" android:focusable="false" android:importantForAccessibility="no" />
+                </LinearLayout>
             </LinearLayout>
             <LinearLayout style="@style/Card">
                 <LinearLayout android:id="@+id/row_other" style="@style/Row">

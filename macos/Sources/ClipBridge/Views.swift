@@ -14,13 +14,19 @@ struct PanelView: View {
                     SettingToggle(title: "Envoyer au téléphone", symbol: "arrow.up.circle.fill", isOn: $model.sends)
                     Divider()
                     SettingToggle(title: "Recevoir du téléphone", symbol: "arrow.down.circle.fill", isOn: $model.receives)
+                    Divider()
+                    SettingToggle(title: "Bluetooth en secours", symbol: "dot.radiowaves.left.and.right", isOn: $model.usesBluetooth)
+                    if model.usesBluetooth, let problem = model.bluetoothProblem {
+                        Text(problem == .off ? "Le Bluetooth du Mac est éteint." : "Autorisez clip-bridge dans Réglages Système → Confidentialité et sécurité → Bluetooth.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 Card {
                     ForEach(model.devices, id: \.publicKey) { device in
                         HStack {
                             Label(device.name, systemImage: "iphone.gen2").lineLimit(1)
                             Spacer()
-                            Circle().fill(model.connected.contains(device.publicKey) ? Color.green : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
+                            Circle().fill(model.links[device.publicKey] != nil ? Color.green : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
                             Menu { Button("Dissocier", role: .destructive) { model.unpair(device) } } label: { Image(systemName: "ellipsis") }
                                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                                 .accessibilityLabel("Options de \(device.name)")
@@ -62,7 +68,9 @@ private struct StatusCard: View {
         case .noDevice: return "Copiez ici, collez là-bas. Sans cloud ni compte."
         case .paused: return "Aucune copie n'est échangée"
         case .waiting: return "Il se connecte quand son écran est allumé"
-        case .connected: return model.devices.first { model.connected.contains($0.publicKey) }?.name ?? ""
+        case .connected:
+            guard let device = model.devices.first(where: { model.links[$0.publicKey] != nil }) else { return "" }
+            return device.name + (model.links[device.publicKey] == .bluetooth ? " · en Bluetooth" : " · en Wi-Fi")
         }
     }
 
