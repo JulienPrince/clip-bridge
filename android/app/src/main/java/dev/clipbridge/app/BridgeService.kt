@@ -68,6 +68,7 @@ class BridgeService : Service() {
     @Volatile private var overBluetooth = false
     private val checkingWifi = AtomicBoolean()
     private lateinit var bluetooth: BluetoothFinder
+    private var lastClip = ByteArray(0) // Utilisé seulement sur le fil « clip-bridge ».
     private var waiting: Pair<Message.Clip, Long>? = null // Utilisé seulement sur « probes ».
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -310,7 +311,11 @@ class BridgeService : Service() {
                 preferWifi() // Le Wi-Fi a pu revenir pendant la connexion.
             }
             probes.execute(::flush)
-            link.run(onAck = { id -> probes.execute { if (waiting?.first?.id.contentEquals(id)) waiting = null } }) { text ->
+            link.run(
+                onAck = { id -> probes.execute { if (waiting?.first?.id.contentEquals(id)) waiting = null } },
+                // Même copie renvoyée après une bascule : déjà reçue.
+                isNew = { id -> !id.contentEquals(lastClip).also { lastClip = id } },
+            ) { text ->
                 probes.execute { waiting = null } // La copie du Mac est plus récente.
                 main.post { paste(text) }
             }

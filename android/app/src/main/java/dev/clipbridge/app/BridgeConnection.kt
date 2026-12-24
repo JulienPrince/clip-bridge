@@ -51,7 +51,7 @@ class BridgeConnection(
     }
 
     /** Lit jusqu'à la coupure. Envoie un ping après un silence, abandonne au deuxième. */
-    fun run(idleMs: Int = 50_000, onAck: (ByteArray) -> Unit = {}, onClip: (String) -> Unit) {
+    fun run(idleMs: Int = 50_000, onAck: (ByteArray) -> Unit = {}, isNew: (ByteArray) -> Boolean = { true }, onClip: (String) -> Unit) {
         var silent = 0
         while (true) {
             setTimeout(idleMs)
@@ -67,7 +67,7 @@ class BridgeConnection(
             silent = 0
             lastReceived = System.nanoTime()
             when (val message = assembler.add(chunk)) {
-                is Message.Clip -> { onClip(message.text); send(Message.Ack(message.id)) }
+                is Message.Clip -> { if (isNew(message.id)) onClip(message.text); send(Message.Ack(message.id)) }
                 is Message.Ack -> onAck(message.id)
                 Message.Ping -> send(Message.Pong)
                 else -> Unit
