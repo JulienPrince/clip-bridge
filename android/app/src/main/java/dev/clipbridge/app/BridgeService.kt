@@ -28,12 +28,16 @@ import java.util.concurrent.TimeUnit
 
 /** État partagé avec l'écran principal. */
 object BridgeState {
-    @Volatile var status = "Arrêté"
+    const val STOPPED = "Arrêté"
+    @Volatile var status = STOPPED
+        private set
+    @Volatile var connected = false
         private set
     @Volatile var listener: (() -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
-    fun set(value: String) {
+    fun set(value: String, connected: Boolean = false) {
         status = value
+        this.connected = connected
         main.post { listener?.invoke() }
     }
 }
@@ -48,6 +52,8 @@ class BridgeService : Service() {
     private var wifi: Network? = null
     private var wake = false
     @Volatile private var stopped = false
+    @Volatile private var asleep = false
+    private var nap: java.util.concurrent.ScheduledFuture<*>? = null
     @Volatile private var pending: PairingCode? = null
     @Volatile private var connection: BridgeConnection? = null
     private var waiting: Pair<Message.Clip, Long>? = null // Utilisé seulement sur « probes ».
@@ -61,7 +67,16 @@ class BridgeService : Service() {
     }
 
     private val screen = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = probe()
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_ON) {
+                asleep = false
+                nap?.cancel(false)
+                probe()
+            } else {
+                nap?.cancel(false)
+                nap = probes.schedule({ asleep = true; connection?.close(); signal() }, NAP_SECONDS, TimeUnit.SECONDS)
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -77,8 +92,8 @@ class BridgeService : Service() {
         val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
         connectivity.registerNetworkCallback(request, networkCallback)
-        registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON), RECEIVER_NOT_EXPORTED)
-        worker = Thread(::loop, "clip-bridge").apply { start() }
+        registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }, RECEIVER_NOT_EXPORTED)
+        asleep = !getSystemService(android.os.PowerManager::class.java).isInteractive
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -87,6 +102,8 @@ class BridgeService : Service() {
             probes.execute { connection?.close() }
             signal()
         }
+        // Démarré ici et pas dans onCreate : sinon la boucle peut s'arrêter avant d'avoir reçu le code scanné.
+        if (worker == null) worker = Thread(::loop, "clip-bridge").apply { start() }
         return START_STICKY
     }
 
@@ -98,7 +115,7 @@ class BridgeService : Service() {
         probes.execute { connection?.close() }
         probes.shutdown()
         worker?.interrupt()
-        BridgeState.set("Arrêté")
+        BridgeState.set(BridgeState.STOPPED)
         super.onDestroy()
     }
 
@@ -122,20 +139,22 @@ class BridgeService : Service() {
                     wake = false
                     wifi
                 }
-                if (network == null) {
-                    show("En attente du Wi-Fi")
+                // Écran éteint : aucune connexion, donc aucun réveil du téléphone. Le Mac renvoie sa dernière copie au retour.
+                if (network == null || asleep) {
+                    show(if (asleep) "En veille, reprise à l'allumage de l'écran" else "En attente du Wi-Fi")
                     pause(0)
                     delay = 1_000
                     continue
                 }
                 val connected = attempt(network)
                 if (stopped) return
+                if (asleep) continue
                 if (connected) delay = 1_000
                 if (pending == null) {
                     if (store.mac == null) { stopSelf(); return }
                     show("Mac introuvable, nouvel essai automatique")
                 }
-                if (pause(delay)) delay = 1_000 else delay = minOf(delay * 2, 60_000)
+                if (pause(delay)) delay = 1_000 else delay = minOf(delay * 2, 120_000)
             } catch (e: InterruptedException) {
                 return
             }
@@ -188,7 +207,7 @@ class BridgeService : Service() {
             }
             ready = true
             connection = link
-            show("Connecté à $name")
+            show("Connecté à $name", true)
             probes.execute(::flush)
             link.run { text ->
                 probes.execute { waiting = null } // La copie du Mac est plus récente.
@@ -229,9 +248,9 @@ class BridgeService : Service() {
             .onFailure { Log.w(TAG, "Écriture du presse-papiers refusée : ${it.javaClass.simpleName}") }
     }
 
-    private fun show(status: String) {
+    private fun show(status: String, connected: Boolean = false) {
         if (stopped) return
-        BridgeState.set(status)
+        BridgeState.set(status, connected)
         getSystemService(NotificationManager::class.java).notify(1, notification(status))
     }
 
@@ -243,6 +262,7 @@ class BridgeService : Service() {
     companion object {
         private const val TAG = "clip-bridge"
         private const val CHANNEL = "bridge"
+        private const val NAP_SECONDS = 20L
         private const val EXTRA_PAIR = "pair"
         @Volatile private var instance: BridgeService? = null
         @Volatile private var lastPaste = System.nanoTime() - 60_000_000_000

@@ -1,1 +1,13 @@
-<resources><color name="icon_background">#1F5FBF</color></resources>
+<resources>
+    <color name="bg">@android:color/system_surface_container_light</color>
+    <color name="card">@android:color/system_surface_light</color>
+    <color name="text">@android:color/system_on_surface_light</color>
+    <color name="muted">@android:color/system_on_surface_variant_light</color>
+    <color name="accent">@android:color/system_primary_light</color>
+    <color name="on_accent">@android:color/system_on_primary_light</color>
+    <color name="tint">@android:color/system_primary_container_light</color>
+    <color name="on_tint">@android:color/system_on_primary_container_light</color>
+    <color name="line">@android:color/system_outline_variant_light</color>
+    <color name="danger">@android:color/system_error_light</color>
+    <color name="icon_background">#2457D6</color>
+</resources>

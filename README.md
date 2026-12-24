@@ -5,14 +5,21 @@ Presse-papiers partagé entre un Mac et un téléphone Android, sur le réseau l
 **État : étape 2** — texte dans les deux sens, en Wi-Fi. À venir : Bluetooth en secours.
 
 ## Installer
-```bash
-./scripts/build-mac.sh                      # macos/dist/clip-bridge.app
-cd android && ./gradlew assembleRelease     # demande JAVA_HOME (JDK 17+) et local.properties
-adb install -r app/build/outputs/apk/release/app-release.apk
-```
-Sur le Mac : icône clip-bridge → « Associer un téléphone… ». Sur le téléphone : « Associer mon Mac », puis scanner le code.
+Fichiers dans l'onglet **Releases** du dépôt.
 
-Pour envoyer les copies du téléphone : activer « Envoyer mes copies au Mac », puis clip-bridge dans Accessibilité. Secours manuel : tuile « Envoyer au Mac » ou menu Partager.
+**Mac** (macOS 14 ou plus, puce Apple ou Intel) : ouvrir le `.zip`, glisser `clip-bridge.app` dans Applications, puis l'ouvrir. L'appli n'est pas validée par Apple : si macOS la bloque, aller dans Réglages Système → Confidentialité et sécurité → « Ouvrir quand même ».
+
+**Téléphone** (Android 14 ou plus) : ouvrir le `.apk` et accepter l'installation depuis cette source. Si l'interrupteur d'accessibilité est grisé : Infos de l'appli clip-bridge → menu ⋮ → « Autoriser les paramètres restreints ».
+
+**Relier** : icône clip-bridge sur le Mac → « Associer un téléphone ». Sur le téléphone : « Associer mon Mac », puis scanner le code.
+
+Pour envoyer les copies du téléphone : activer « Envoyer au Mac », puis clip-bridge dans Accessibilité. Secours manuel : tuile « Envoyer au Mac » ou menu Partager.
+
+## Compiler
+```bash
+./scripts/build-mac.sh                      # macos/dist/clip-bridge.app (Apple et Intel)
+cd android && ./gradlew assembleRelease     # demande JAVA_HOME (JDK 17+) et local.properties
+```
 
 ## Tester
 ```bash

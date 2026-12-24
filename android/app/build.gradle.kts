@@ -7,11 +7,14 @@ android {
         applicationId = "dev.clipbridge.app"
         minSdk = 34
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
     }
     buildTypes {
         release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             // Usage personnel : clé locale de ce Mac (~/.android/debug.keystore).
             signingConfig = signingConfigs.getByName("debug")
         }

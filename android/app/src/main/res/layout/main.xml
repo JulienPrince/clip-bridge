@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:fillViewport="true">
+    <LinearLayout style="@style/Fill" android:orientation="vertical" android:padding="20dp">
+        <TextView style="@style/Text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_marginTop="12dp" android:text="clip-bridge" android:textSize="30sp" />
+
+        <LinearLayout style="@style/Card" android:gravity="center_horizontal" android:padding="24dp">
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical">
+                <ImageView android:layout_width="64dp" android:layout_height="64dp" android:background="@drawable/bubble" android:padding="18dp" android:src="@drawable/ic_phone" android:tint="@color/on_tint" android:contentDescription="@null" />
+                <View android:layout_width="28dp" android:layout_height="2dp" android:background="@color/line" />
+                <View android:id="@+id/dot" android:layout_width="14dp" android:layout_height="14dp" android:background="@drawable/dot" />
+                <View android:layout_width="28dp" android:layout_height="2dp" android:background="@color/line" />
+                <ImageView android:layout_width="64dp" android:layout_height="64dp" android:background="@drawable/bubble" android:padding="18dp" android:src="@drawable/ic_laptop" android:tint="@color/on_tint" android:contentDescription="@null" />
+            </LinearLayout>
+            <TextView android:id="@+id/status" style="@style/Text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:gravity="center" android:textSize="20sp" />
+            <TextView android:id="@+id/detail" style="@style/Muted" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center" />
+            <Button android:id="@+id/action" style="@style/Main" android:layout_marginTop="20dp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/settings" style="@style/Fill" android:orientation="vertical">
+            <LinearLayout style="@style/Card">
+                <LinearLayout android:id="@+id/row_receive" style="@style/Row">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView style="@style/Text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Recevoir du Mac" android:textColor="@color/text" />
+                        <TextView style="@style/Muted" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Ce que vous copiez sur le Mac arrive ici" />
+                    </LinearLayout>
+                    <Switch android:id="@+id/receive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:clickable="false" android:focusable="false" android:importantForAccessibility="no" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/row_send" style="@style/Row">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView style="@style/Text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Envoyer au Mac" android:textColor="@color/text" />
+                        <TextView style="@style/Muted" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Ce que vous copiez ici arrive sur le Mac" />
+                    </LinearLayout>
+                    <Switch android:id="@+id/send" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:clickable="false" android:focusable="false" android:importantForAccessibility="no" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/row_exclusions" style="@style/Row">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView style="@style/Text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Applis exclues" android:textColor="@color/text" />
+                        <TextView style="@style/Muted" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Leurs copies ne partent jamais" />
+                    </LinearLayout>
+                    <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_chevron" android:tint="@color/muted" android:contentDescription="@null" />
+                </LinearLayout>
+            </LinearLayout>
+            <LinearLayout style="@style/Card">
+                <LinearLayout android:id="@+id/row_other" style="@style/Row">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView style="@style/Text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Associer un autre Mac" android:textColor="@color/text" />
+                    </LinearLayout>
+                    <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_chevron" android:tint="@color/muted" android:contentDescription="@null" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/row_unpair" style="@style/Row">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView style="@style/Text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Dissocier ce Mac" android:textColor="@color/danger" />
+                    </LinearLayout>
+                    
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+        <TextView android:id="@+id/version" style="@style/Muted" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginVertical="20dp" android:gravity="center" android:textSize="12sp" />
+    </LinearLayout>
+</ScrollView>

@@ -6,6 +6,12 @@ public struct PairedDevice: Codable, Equatable {
     public let publicKey: Data
     public var name: String
     public let pairedAt: Date
+
+    public init(publicKey: Data, name: String, pairedAt: Date) {
+        self.publicKey = publicKey
+        self.name = name
+        self.pairedAt = pairedAt
+    }
 }
 
 public protocol SecretStore: AnyObject {

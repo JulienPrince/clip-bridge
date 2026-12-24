@@ -24,11 +24,13 @@ public final class ClipboardMonitor {
         changeCount = pasteboard.changeCount
     }
 
-    public func start() {
-        changeCount = pasteboard.changeCount
+    /// Démarre ou change de rythme. Les copies faites pendant un arrêt sont ignorées.
+    public func start(interval: TimeInterval) {
+        if let timer, timer.timeInterval == interval { return }
+        if timer == nil { changeCount = pasteboard.changeCount }
         timer?.invalidate()
-        let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in self?.poll() }
-        timer.tolerance = 0.1
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.poll() }
+        timer.tolerance = interval / 4
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }

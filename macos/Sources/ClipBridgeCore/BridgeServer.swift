@@ -7,7 +7,7 @@ private let log = Logger(subsystem: "dev.clipbridge.mac", category: "server")
 
 public final class BridgeServer {
     public static let defaultPort: UInt16 = 47823
-    static let resendWindow: TimeInterval = 300
+    static let resendWindow: TimeInterval = 1800
 
     private let identity: Identity
     private let name: String
@@ -49,8 +49,7 @@ public final class BridgeServer {
         listener?.stateUpdateHandler = nil
         listener?.cancel()
         let tcp = NWProtocolTCP.Options()
-        tcp.enableKeepalive = true
-        tcp.keepaliveIdle = 60
+        // Pas de keepalive TCP : il réveillerait le téléphone. C'est lui qui envoie des pings quand il est actif.
         tcp.noDelay = true
         let parameters = NWParameters(tls: nil, tcp: tcp)
         parameters.allowLocalEndpointReuse = true

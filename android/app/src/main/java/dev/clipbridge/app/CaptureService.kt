@@ -1,6 +1,7 @@
 package dev.clipbridge.app
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.PixelFormat
 import android.os.Handler
@@ -22,6 +23,7 @@ class CaptureService : AccessibilityService() {
     private var lastTimestamp = 0L
     private val capture = Runnable { capture(2) }
     private var previewUntil = 0L
+    private var readerRemovedAt = 0L
 
     override fun onServiceConnected() {
         store = PairingStore(this)
@@ -60,6 +62,7 @@ class CaptureService : AccessibilityService() {
     }
 
     private fun mayCapture(): Boolean {
+        if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
         // Une copie reçue du Mac fait aussi apparaître l'aperçu du système.
         if (BridgeService.justPasted()) return false
         val app = foreground
@@ -71,7 +74,9 @@ class CaptureService : AccessibilityService() {
      * System UI, sans indicateur de panneau. D'autres fenêtres peuvent y ressembler : la date de la copie tranche ensuite.
      */
     private fun isClipboardPreview(event: AccessibilityEvent) =
-        event.contentChangeTypes == 0 && event.className == "android.widget.FrameLayout"
+        event.contentChangeTypes == 0 && event.className == "android.widget.FrameLayout" && event.text.size <= 3 &&
+            // Retirer notre fenêtre de lecture peut faire réagir System UI : sans ce délai, on tournerait en boucle.
+            SystemClock.uptimeMillis() - readerRemovedAt > 300
 
     private fun capture(attempts: Int) {
         if (reader != null) return
@@ -111,6 +116,7 @@ class CaptureService : AccessibilityService() {
     }
 
     private fun removeReader() {
+        readerRemovedAt = SystemClock.uptimeMillis()
         reader?.let { view -> runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeViewImmediate(view) } }
         reader = null
     }

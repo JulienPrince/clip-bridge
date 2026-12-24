@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Version de développement seulement : association sans appareil photo, pour l'émulateur. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver android:name=".DebugPairReceiver" android:exported="true" />
+    </application>
+</manifest>
