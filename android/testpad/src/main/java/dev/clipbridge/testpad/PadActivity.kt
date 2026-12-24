@@ -11,6 +11,9 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import java.security.MessageDigest
+import kotlin.concurrent.thread
+
+private fun sha(data: ByteArray) = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
 
 /** Simule les copies d'une appli ordinaire. Le texte vient de l'extra « t ». */
 class PadActivity : Activity() {
@@ -23,11 +26,23 @@ class PadActivity : Activity() {
         // Empreinte de chaque copie reçue, pour la comparer à celle du Mac.
         val clipboard = getSystemService(ClipboardManager::class.java)
         clipboard.addPrimaryClipChangedListener {
-            val text = runCatching { clipboard.primaryClip?.getItemAt(0)?.text }.getOrNull()?.toString() ?: return@addPrimaryClipChangedListener
-            Log.i("testpad", "RECU " + MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) })
+            val item = runCatching { clipboard.primaryClip?.getItemAt(0) }.getOrNull() ?: return@addPrimaryClipChangedListener
+            val uri = item.uri
+            if (uri != null && uri.authority != PadImages.AUTHORITY) thread {
+                runCatching { contentResolver.openInputStream(uri)!!.use { it.readBytes() } }
+                    .onSuccess { Log.i("testpad", "RECU ${sha(it)} ${contentResolver.getType(uri)}") }
+                    .onFailure { Log.i("testpad", "ILLISIBLE ${it.javaClass.simpleName}") }
+            }
+            item.text?.let { Log.i("testpad", "RECU ${sha(it.toString().toByteArray())}") }
+        }
+        // Extra « img » : copie une image de ce format (png, jpg, webp), de « px » pixels de côté.
+        val image = intent.getStringExtra("img")?.let { format ->
+            val bytes = PadImages.create(this, format, intent.getIntExtra("px", 300))
+            Log.i("testpad", "PRET ${sha(bytes)} ${bytes.size}")
+            PadImages.uri(format)
         }
         fun copy(sensitive: Boolean) {
-            val clip = ClipData.newPlainText("test", copied)
+            val clip = if (image != null) ClipData.newUri(contentResolver, "test", image) else ClipData.newPlainText("test", copied)
             if (sensitive) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
             getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
         }

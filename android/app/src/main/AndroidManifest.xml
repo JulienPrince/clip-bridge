@@ -54,6 +54,14 @@
             </intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/capture" />
         </service>
+        <!-- Donne accès à l'image reçue, seulement à l'appli dans laquelle elle est collée. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.images"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/images" />
+        </provider>
         <activity android:name=".ExclusionsActivity" android:exported="false" />
         <activity
             android:name=".SendActivity"
@@ -67,6 +75,7 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
         <service

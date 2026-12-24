@@ -15,6 +15,8 @@ struct PanelView: View {
                     Divider()
                     SettingToggle(title: "Recevoir du téléphone", symbol: "arrow.down.circle.fill", isOn: $model.receives)
                     Divider()
+                    SettingToggle(title: "Images (en Wi-Fi)", symbol: "photo", isOn: $model.usesImages)
+                    Divider()
                     SettingToggle(title: "Bluetooth en secours", symbol: "dot.radiowaves.left.and.right", isOn: $model.usesBluetooth)
                     if model.usesBluetooth, let problem = model.bluetoothProblem {
                         Text(problem == .off ? "Le Bluetooth du Mac est éteint." : "Autorisez clip-bridge dans Réglages Système → Confidentialité et sécurité → Bluetooth.")
@@ -64,6 +66,8 @@ private struct StatusCard: View {
 
     private var detail: String {
         if model.status == .connected, model.lastBlocked { return "Dernière copie sensible : non envoyée" }
+        if model.status == .connected, model.lastTooLarge { return "Image trop lourde : 10 Mo au plus" }
+        if model.status == .connected, model.imageWaitsForWifi { return "Image en attente du Wi-Fi" }
         switch model.status {
         case .noDevice: return "Copiez ici, collez là-bas. Sans cloud ni compte."
         case .paused: return "Aucune copie n'est échangée"

@@ -12,6 +12,8 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
+import kotlin.concurrent.thread
 
 /** Repère une copie, puis prend le focus un court instant pour lire le presse-papiers. */
 class CaptureService : AccessibilityService() {
@@ -98,7 +100,7 @@ class CaptureService : AccessibilityService() {
     }
 
     private fun finish(attempts: Int) {
-        val result = runCatching { ClipReader.read(this, MAX_AGE_MS) }.getOrDefault(ClipReader.Result.Nothing)
+        val result = runCatching { ClipReader.read(this, MAX_AGE_MS, store.images) }.getOrDefault(ClipReader.Result.Nothing)
         removeReader()
         Log.d(TAG, "Lecture : ${result.javaClass.simpleName}, essais restants ${attempts - 1}")
         when (result) {
@@ -109,9 +111,31 @@ class CaptureService : AccessibilityService() {
                     BridgeService.offer(result.text)
                     Log.i(TAG, "Copie envoyée (${result.text.length} caractères)")
                 } else if (attempts > 1) main.postDelayed({ capture(attempts - 1) }, 400) // L'appli n'a peut-être pas fini d'écrire.
+            is ClipReader.Result.Image ->
+                if (result.timestamp != lastTimestamp) {
+                    lastTimestamp = result.timestamp
+                    previewUntil = SystemClock.uptimeMillis() + PREVIEW_MS
+                    sendImage(result.uri)
+                } else if (attempts > 1) main.postDelayed({ capture(attempts - 1) }, 400)
             ClipReader.Result.Sensitive -> { previewUntil = SystemClock.uptimeMillis() + PREVIEW_MS; Log.i(TAG, "Copie sensible ignorée") }
             ClipReader.Result.Stale -> if (attempts > 1) main.postDelayed({ capture(attempts - 1) }, 400)
             else -> Log.i(TAG, "Rien à envoyer")
+        }
+    }
+
+    private fun sendImage(uri: android.net.Uri) {
+        val timestamp = lastTimestamp
+        thread(name = "clip-bridge-image") {
+            val loaded = runCatching { Images.load(this, uri) }
+            main.post {
+                loaded.onSuccess { (data, format) ->
+                    // Une copie plus récente est peut-être déjà partie.
+                    if (timestamp == lastTimestamp) { BridgeService.offer(data, format); Log.i(TAG, "Image envoyée (${data.size} octets)") }
+                }.onFailure {
+                    Log.w(TAG, "Image non envoyée : ${it.javaClass.simpleName}")
+                    if (it is Images.TooLarge) Toast.makeText(this, "clip-bridge : image trop lourde (10 Mo au plus)", Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
 

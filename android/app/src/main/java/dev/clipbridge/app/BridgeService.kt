@@ -22,6 +22,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -41,6 +42,14 @@ object BridgeState {
         private set
     @Volatile var overBluetooth = false
         private set
+    /** Une image attend le Wi-Fi jusqu'à cette date (SystemClock.elapsedRealtime). */
+    @Volatile private var imageUntil = 0L
+    val imageWaits get() = SystemClock.elapsedRealtime() < imageUntil
+    fun setImageWaits(until: Long) {
+        if (imageUntil == until) return
+        imageUntil = until
+        main.post { listener?.invoke() }
+    }
     @Volatile var listener: (() -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
     fun set(value: String, connected: Boolean = false, overBluetooth: Boolean = false) {
@@ -69,7 +78,7 @@ class BridgeService : Service() {
     private val checkingWifi = AtomicBoolean()
     private lateinit var bluetooth: BluetoothFinder
     private var lastClip = ByteArray(0) // Utilisé seulement sur le fil « clip-bridge ».
-    private var waiting: Pair<Message.Clip, Long>? = null // Utilisé seulement sur « probes ».
+    private var waiting: Pair<Message.Copy, Long>? = null // Utilisé seulement sur « probes ».
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) { synchronized(lock) { wifi = network }; signal(); preferWifi() }
@@ -312,11 +321,15 @@ class BridgeService : Service() {
             }
             probes.execute(::flush)
             link.run(
-                onAck = { id -> probes.execute { if (waiting?.first?.id.contentEquals(id)) waiting = null } },
+                onAck = { id -> probes.execute { if (waiting?.first?.id.contentEquals(id)) forgetWaiting() } },
                 // Même copie renvoyée après une bascule : déjà reçue.
                 isNew = { id -> !id.contentEquals(lastClip).also { lastClip = id } },
+                onImage = { image ->
+                    probes.execute(::forgetWaiting)
+                    if (store.images) receive(image)
+                },
             ) { text ->
-                probes.execute { waiting = null } // La copie du Mac est plus récente.
+                probes.execute(::forgetWaiting) // La copie du Mac est plus récente.
                 main.post { paste(text) }
             }
         } catch (e: IOException) {
@@ -333,27 +346,47 @@ class BridgeService : Service() {
         return ready.get()
     }
 
-    private fun queue(text: String): Boolean {
-        val id = ByteArray(16).also(java.security.SecureRandom()::nextBytes)
+    private fun queue(copy: Message.Copy): Boolean {
         probes.execute {
-            waiting = Message.Clip(id, text) to System.nanoTime()
+            forgetWaiting()
+            waiting = copy to System.nanoTime()
             flush()
         }
         if (connection == null) signal()
         return connection != null
     }
 
+    private fun forgetWaiting() { waiting = null; BridgeState.setImageWaits(0) }
+
     /** Envoie la copie en attente. Gardée jusqu'à la réponse du Mac, une minute au plus, pour survivre à une coupure. */
     private fun flush() {
-        val (clip, since) = waiting ?: return
-        if (System.nanoTime() - since > 60_000_000_000) { waiting = null; return }
+        val (copy, since) = waiting ?: return
+        val left = 60_000 - (System.nanoTime() - since) / 1_000_000
+        if (left <= 0) return forgetWaiting()
         val current = connection ?: return
-        runCatching { current.send(clip) }.onFailure { current.close() }
+        if (copy is Message.Image) {
+            if (overBluetooth) { // Trop lent : l'image part si le Wi-Fi revient à temps.
+                Log.i(TAG, "Image en attente du Wi-Fi")
+                return BridgeState.setImageWaits(SystemClock.elapsedRealtime() + left)
+            }
+            if (!current.acceptsImages) { Log.i(TAG, "Le Mac ne sait pas recevoir d'image"); return forgetWaiting() }
+        }
+        runCatching { current.send(copy) }.onFailure { current.close() }
     }
 
-    private fun paste(text: String) {
+    private fun receive(image: Message.Image) {
+        val clip = runCatching { Images.receive(this, image) }.getOrNull() ?: return Unit.also { Log.w(TAG, "Image reçue invalide") }
+        main.post {
+            paste(clip)
+            probes.execute { Images.clean(this, clip.getItemAt(0).uri) }
+        }
+    }
+
+    private fun paste(text: String) = paste(ClipData.newPlainText(ClipReader.LABEL, text))
+
+    private fun paste(clip: ClipData) {
         lastPaste = System.nanoTime()
-        runCatching { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(ClipReader.LABEL, text)) }
+        runCatching { getSystemService(ClipboardManager::class.java).setPrimaryClip(clip) }
             .onFailure { Log.w(TAG, "Écriture du presse-papiers refusée : ${it.javaClass.simpleName}") }
     }
 
@@ -380,7 +413,9 @@ class BridgeService : Service() {
         fun justPasted() = System.nanoTime() - lastPaste < 2_000_000_000
 
         /** Envoie une copie au Mac. Vrai si le Mac est connecté. */
-        fun offer(text: String): Boolean = instance?.queue(text) ?: false
+        fun offer(text: String): Boolean = instance?.queue(Message.Clip(newId(), text)) ?: false
+        fun offer(image: ByteArray, format: ImageFormat): Boolean = instance?.queue(Message.Image(newId(), format, image)) ?: false
+        private fun newId() = ByteArray(16).also(java.security.SecureRandom()::nextBytes)
 
         fun start(context: Context, pairing: String? = null) {
             context.startForegroundService(Intent(context, BridgeService::class.java).putExtra(EXTRA_PAIR, pairing))

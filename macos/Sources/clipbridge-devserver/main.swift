@@ -11,8 +11,13 @@ server.onChange = {
     fflush(stdout)
 }
 server.onPaired = { _ in
-    server.send("Été à Noël 🎄 " + String(repeating: "abc é 🎁 ", count: 20_000))
+    server.send(.text("Été à Noël 🎄 " + String(repeating: "abc é 🎁 ", count: 20_000)))
 }
-server.onClip = { server.send("écho " + $0) }
+server.onClip = {
+    switch $0 {
+    case .text(let text): server.send(.text("écho " + text))
+    case .image: server.send($0)
+    }
+}
 server.start(port: 0)
 RunLoop.main.run()

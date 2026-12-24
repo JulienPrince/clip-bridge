@@ -7,8 +7,8 @@ android {
         applicationId = "dev.clipbridge.app"
         minSdk = 34
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.4.0"
+        versionCode = 6
+        versionName = "0.5.0"
     }
     buildTypes {
         release {
@@ -28,7 +28,7 @@ android {
 
 dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-    // Utilisé par le lecteur de QR code, qui ne le déclare pas lui-même.
+    // FileProvider des images, et lecteur de QR code qui ne le déclare pas lui-même.
     implementation("androidx.core:core:1.15.0")
     testImplementation("junit:junit:4.13.2")
 }

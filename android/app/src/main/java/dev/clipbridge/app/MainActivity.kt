@@ -39,6 +39,7 @@ class MainActivity : Activity() {
             BridgeService.bluetoothChanged()
             if (store.bluetooth && !BluetoothFinder.isAllowed(this)) askBluetooth()
         }
+        onClick(R.id.row_images) { store.images = !store.images }
         onClick(R.id.row_exclusions) { startActivity(Intent(this, ExclusionsActivity::class.java)) }
         onClick(R.id.row_other) { scan() }
         onClick(R.id.row_unpair) { askUnpair() }
@@ -87,6 +88,7 @@ class MainActivity : Activity() {
             !hasLocalNetwork() -> "clip-bridge en a besoin pour joindre le Mac sur le Wi-Fi."
             mac == null -> "Sur le Mac, cliquez sur l'icône clip-bridge, puis « Associer un téléphone »."
             store.sendEnabled && !hasCapture() -> "Pour envoyer vos copies, activez clip-bridge dans la page Accessibilité."
+            BridgeState.connected && BridgeState.imageWaits -> "Image en attente du Wi-Fi"
             BridgeState.connected -> mac.name + if (BridgeState.overBluetooth) " · en Bluetooth" else " · en Wi-Fi"
             else -> mac.name
         }
@@ -95,6 +97,8 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.row_exclusions).visibility = if (store.sendEnabled) View.VISIBLE else View.GONE
         findViewById<Switch>(R.id.receive).isChecked = store.enabled
         findViewById<Switch>(R.id.send).isChecked = store.sendEnabled
+        findViewById<Switch>(R.id.images).isChecked = store.images
+        findViewById<View>(R.id.row_images).stateDescription = if (store.images) "Activé" else "Désactivé"
         findViewById<Switch>(R.id.bluetooth).isChecked = store.bluetooth
         findViewById<View>(R.id.row_bluetooth).stateDescription = if (store.bluetooth) "Activé" else "Désactivé"
         findViewById<View>(R.id.row_receive).stateDescription = if (store.enabled) "Activé" else "Désactivé"

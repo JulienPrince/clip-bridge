@@ -17,7 +17,7 @@ public final class BridgeServer {
     private var listener: NWListener?
     private var sessions: [ObjectIdentifier: Session] = [:]
     private var offer: PairingOffer?
-    private var latest: (id: Data, text: String, date: Date)?
+    private var latest: (id: Data, content: Content, date: Date)?
     private var delivered: [Data: Data] = [:]
     private var lastClip: [Data: Data] = [:]
     private lazy var bluetooth = makeBluetooth()
@@ -27,7 +27,7 @@ public final class BridgeServer {
     /// Appelés sur la file principale.
     public var onChange: (() -> Void)?
     public var onPaired: ((String) -> Void)?
-    public var onClip: ((String) -> Void)?
+    public var onClip: ((Content) -> Void)?
     public var onBluetoothProblem: ((BluetoothProblem?) -> Void)?
     public private(set) var port: UInt16 = 0
 
@@ -145,11 +145,22 @@ public final class BridgeServer {
 
     // MARK: - Envoi
 
-    public func send(_ text: String) {
-        guard !text.isEmpty, text.utf8.count <= Wire.maxText else { return }
+    public func send(_ content: Content) {
+        guard content.fits else { return }
         queue.async {
-            self.latest = (Data(withUnsafeBytes(of: UUID().uuid) { Data($0) }), text, Date())
+            self.latest = (Data(withUnsafeBytes(of: UUID().uuid) { Data($0) }), content, Date())
             self.sessions.values.filter(\.ready).forEach(self.deliver)
+            if case .image = content { self.notify() }
+        }
+    }
+
+    /// Une image est prête, mais le téléphone n'est joignable qu'en Bluetooth.
+    public var imageWaitsForWifi: Bool {
+        queue.sync {
+            guard let latest, case .image = latest.content, Date().timeIntervalSince(latest.date) < Self.resendWindow else { return false }
+            let ready = sessions.values.filter(\.ready)
+            return ready.contains { $0.channel.link == .bluetooth && $0.acceptsImages && delivered[$0.peer] != latest.id }
+                && !ready.contains { $0.channel.link == .wifi }
         }
     }
 
@@ -158,7 +169,13 @@ public final class BridgeServer {
 
     private func deliver(to session: Session) {
         guard let latest, Date().timeIntervalSince(latest.date) < Self.resendWindow, delivered[session.peer] != latest.id else { return }
-        session.send(.clip(id: latest.id, text: latest.text))
+        switch latest.content {
+        case .text(let text): session.send(.clip(id: latest.id, text: text))
+        case .image(let data, let format):
+            // Trop lent en Bluetooth : l'image part à la prochaine connexion Wi-Fi.
+            guard session.channel.link == .wifi, session.acceptsImages else { return }
+            session.send(.image(id: latest.id, format, data))
+        }
     }
 
     private func notify() { DispatchQueue.main.async { self.onChange?() } }
@@ -174,6 +191,7 @@ public final class BridgeServer {
         private var pairingSecret: Data?
         private(set) var peer = Data()
         private(set) var ready = false
+        private(set) var acceptsImages = false
         private var closed = false
         private var lastSeen = Date()
 
@@ -217,10 +235,10 @@ public final class BridgeServer {
             let handshake = NoiseResponder(staticKey: server.identity.key, prologue: Data(data), psk: pairingSecret)
             readFrame { [weak self] message in
                 guard let self else { return }
-                _ = try handshake.readMessage1(message)
+                self.acceptsImages = Wire.acceptsImages(try handshake.readMessage1(message))
                 guard self.pairing || self.server.identity.isPaired(handshake.remoteStatic) else { throw NoiseError.authentication }
                 self.peer = handshake.remoteStatic
-                let (reply, transport) = try handshake.writeMessage2()
+                let (reply, transport) = try handshake.writeMessage2(payload: Wire.capabilities)
                 self.transport = transport
                 self.write(Wire.frame(reply))
                 self.next()
@@ -261,16 +279,20 @@ public final class BridgeServer {
             switch message {
             case .ping: send(.pong)
             case .ack(let id): server.delivered[peer] = id
-            case .clip(let id, let text):
-                send(.ack(id))
-                // Même copie renvoyée après une coupure : déjà reçue.
-                guard server.lastClip[peer] != id else { return }
-                server.lastClip[peer] = id
-                server.latest = nil // La copie du téléphone est plus récente.
-                let callback = server.onClip
-                DispatchQueue.main.async { callback?(text) }
+            case .clip(let id, let text): receive(id, .text(text))
+            case .image(let id, let format, let data): receive(id, .image(data, format))
             case .pong, .hello: break
             }
+        }
+
+        private func receive(_ id: Data, _ content: Content) {
+            send(.ack(id))
+            // Même copie renvoyée après une coupure : déjà reçue.
+            guard server.lastClip[peer] != id else { return }
+            server.lastClip[peer] = id
+            server.latest = nil // La copie du téléphone est plus récente.
+            let callback = server.onClip
+            DispatchQueue.main.async { callback?(content) }
         }
 
         private func watch() {

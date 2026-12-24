@@ -24,14 +24,20 @@ class BridgeConnection(
     @Volatile var lastReceived = System.nanoTime()
         private set
 
+    /** Le Mac sait recevoir des images (version 0.5.0 ou plus). */
+    @Volatile var acceptsImages = false
+        private set
+
     /** Négocie le chiffrement et renvoie le nom du Mac. Le Mac est authentifié par sa clé. */
     fun handshake(staticKey: ByteArray, macKey: ByteArray, secret: ByteArray?, deviceName: String): String {
         setTimeout(8_000)
         val prologue = Wire.MAGIC + (if (secret != null) 0 else 1).toByte()
         val noise = NoiseInitiator(staticKey, macKey, prologue, secret)
-        output.write(prologue + Wire.frame(noise.writeMessage1()))
+        output.write(prologue + Wire.frame(noise.writeMessage1(Wire.CAPABILITIES)))
         output.flush()
-        transport = noise.readMessage2(readFrame(input.read())).second
+        val (capabilities, ciphers) = noise.readMessage2(readFrame(input.read()))
+        transport = ciphers
+        acceptsImages = Wire.acceptsImages(capabilities)
         send(Message.Hello(deviceName))
         val hello = generateSequence { assembler.add(transport.receive.decrypt(readFrame(input.read()))) ?: Message.Pong }
             .first { it !== Message.Pong } as? Message.Hello ?: throw ProtocolException("hello attendu")
@@ -51,7 +57,13 @@ class BridgeConnection(
     }
 
     /** Lit jusqu'à la coupure. Envoie un ping après un silence, abandonne au deuxième. */
-    fun run(idleMs: Int = 50_000, onAck: (ByteArray) -> Unit = {}, isNew: (ByteArray) -> Boolean = { true }, onClip: (String) -> Unit) {
+    fun run(
+        idleMs: Int = 50_000,
+        onAck: (ByteArray) -> Unit = {},
+        isNew: (ByteArray) -> Boolean = { true },
+        onImage: (Message.Image) -> Unit = {},
+        onClip: (String) -> Unit,
+    ) {
         var silent = 0
         while (true) {
             setTimeout(idleMs)
@@ -68,6 +80,7 @@ class BridgeConnection(
             lastReceived = System.nanoTime()
             when (val message = assembler.add(chunk)) {
                 is Message.Clip -> { if (isNew(message.id)) onClip(message.text); send(Message.Ack(message.id)) }
+                is Message.Image -> { if (isNew(message.id)) onImage(message); send(Message.Ack(message.id)) }
                 is Message.Ack -> onAck(message.id)
                 Message.Ping -> send(Message.Pong)
                 else -> Unit

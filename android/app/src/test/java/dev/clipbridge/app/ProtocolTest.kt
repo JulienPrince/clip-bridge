@@ -75,6 +75,35 @@ class ProtocolTest {
         assertFalse(Exclusions.isExcluded("com.paypal.android.p2pmobile", emptySet(), setOf("com.paypal.android.p2pmobile")))
     }
 
+    @Test fun imagesOnTheWire() {
+        val id = ByteArray(16) { 1 }
+        fun roundTrip(m: Message): Message? {
+            val key = ByteArray(32) { 7 }
+            val sealed = Wire.seal(m, CipherState(key))
+            val input = CipherState(key)
+            val assembler = Wire.Assembler()
+            var offset = 0
+            var result: Message? = null
+            while (offset < sealed.size) {
+                val n = (sealed[offset].toInt() and 0xff shl 8) or (sealed[offset + 1].toInt() and 0xff)
+                result = assembler.add(input.decrypt(sealed.copyOfRange(offset + 2, offset + 2 + n)))
+                offset += 2 + n
+            }
+            return result
+        }
+        val data = ByteArray(Wire.MAX_IMAGE) { it.toByte() }
+        val image = roundTrip(Message.Image(id, ImageFormat.JPEG, data)) as Message.Image
+        assertArrayEquals(data, image.data)
+        assertEquals(ImageFormat.JPEG, image.format)
+        assertThrows(IllegalArgumentException::class.java) { Wire.seal(Message.Image(id, ImageFormat.PNG, ByteArray(Wire.MAX_IMAGE + 100)), CipherState(ByteArray(32))) }
+        // La limite du texte n'a pas bougé, même découpé par un émetteur malveillant.
+        val assembler = Wire.Assembler()
+        assertThrows(java.net.ProtocolException::class.java) { repeat(20) { assembler.add(byteArrayOf(0, 2) + ByteArray(64_000)) } }
+        assertThrows(java.net.ProtocolException::class.java) { Wire.decode(byteArrayOf(6) + id + byteArrayOf(9, 1)) }
+        assertFalse(Wire.acceptsImages(ByteArray(0))) // Version 0.4.0 en face.
+        assertNull(ImageFormat.sniff("pas une image".toByteArray()))
+    }
+
     /** Même valeur attendue côté Mac (CoreTests.swift). */
     @Test fun bluetoothServiceId() {
         assertEquals("0de732b7-d3fc-018f-4f28-c2de8b92dea0", bluetoothServiceId(ByteArray(32) { 7 }).toString())
@@ -112,6 +141,14 @@ class ProtocolTest {
         runCatching { link.run(5_000, onAck = { acked = it }) { if (it.startsWith("écho")) { echo = it; link.close() } } }
         assertEquals("écho $sent", echo)
         assertArrayEquals(ByteArray(16) { 9 }, acked)
+        // Image de 10 Mo, renvoyée en écho.
+        val imageLink = connect(phone, null)
+        assertTrue(imageLink.acceptsImages)
+        val picture = ByteArray(Wire.MAX_IMAGE) { (it * 31).toByte() }
+        imageLink.send(Message.Image(ByteArray(16) { 8 }, ImageFormat.PNG, picture))
+        var back: Message.Image? = null
+        runCatching { imageLink.run(5_000, onImage = { back = it; imageLink.close() }) {} }
+        assertArrayEquals(picture, back!!.data)
         // Le code ne sert qu'une fois.
         assertThrows(Exception::class.java) { connect(X25519.newPrivateKey(), code.secret) }
     }

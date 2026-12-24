@@ -3,9 +3,11 @@ package dev.clipbridge.app
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.service.quicksettings.TileService
 import android.widget.Toast
+import kotlin.concurrent.thread
 
 /** Envoi manuel : tuile des réglages rapides ou menu Partager. */
 class SendActivity : Activity() {
@@ -13,15 +15,31 @@ class SendActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (intent.action == Intent.ACTION_SEND) finishWith(intent.getStringExtra(Intent.EXTRA_TEXT))
+        if (intent.action != Intent.ACTION_SEND) return
+        val image = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        if (image != null) sendImage(image) else finishWith(intent.getStringExtra(Intent.EXTRA_TEXT))
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         if (!hasFocus || done) return
         when (val result = ClipReader.read(this)) {
             is ClipReader.Result.Text -> finishWith(result.text)
+            is ClipReader.Result.Image -> sendImage(result.uri)
             ClipReader.Result.Sensitive -> finishWith(null, "Copie sensible : non envoyée")
             else -> finishWith(null)
+        }
+    }
+
+    /** L'activité reste ouverte pendant la lecture : l'accès à l'image s'arrête avec elle. */
+    private fun sendImage(uri: Uri) {
+        done = true
+        if (!PairingStore(this).images) return finishWith(null, "Images désactivées dans clip-bridge")
+        thread(name = "clip-bridge-partage") {
+            val loaded = runCatching { Images.load(this, uri) }
+            runOnUiThread {
+                loaded.onSuccess { (data, format) -> finishWith(null, if (BridgeService.offer(data, format)) (if (BridgeState.overBluetooth) "Image en attente du Wi-Fi" else "Image envoyée au Mac") else "Mac non connecté") }
+                    .onFailure { finishWith(null, if (it is Images.TooLarge) "Image trop lourde (10 Mo au plus)" else "Image illisible") }
+            }
         }
     }
 

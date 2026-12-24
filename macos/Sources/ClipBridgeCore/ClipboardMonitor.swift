@@ -1,8 +1,9 @@
 // Surveille le presse-papiers du Mac et ignore les copies sensibles.
 import AppKit
+import UniformTypeIdentifiers
 
 public final class ClipboardMonitor {
-    public enum Decision: Equatable { case send(String), blocked, ignored }
+    public enum Decision: Equatable { case send(Content), convert(Data), tooLarge, blocked, ignored }
 
     static let secretTypes: Set<String> = [
         "org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType",
@@ -17,6 +18,8 @@ public final class ClipboardMonitor {
     private let pasteboard: NSPasteboard
     private var changeCount: Int
     private var timer: Timer?
+    private var provider: ImageProvider?
+    public var sendsImages = true
     public var onDecision: ((Decision) -> Void)?
 
     public init(pasteboard: NSPasteboard = .general) {
@@ -38,25 +41,73 @@ public final class ClipboardMonitor {
     public func stop() { timer?.invalidate(); timer = nil }
 
     /// Écrit une copie reçue du téléphone, sans la lui renvoyer.
-    public func write(_ text: String) {
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+    public func write(_ content: Content) {
+        switch content {
+        case .text(let text):
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+        case .image(let data, let format):
+            guard Images.isValid(data, format) else { return }
+            let item = NSPasteboardItem(), provider = ImageProvider(data)
+            item.setData(data, forType: .init(format.type.identifier))
+            // Certaines applis n'acceptent que le TIFF : converti seulement si l'une d'elles le demande.
+            item.setDataProvider(provider, forTypes: [.tiff])
+            pasteboard.clearContents()
+            pasteboard.writeObjects([item])
+            self.provider = provider
+        }
         changeCount = pasteboard.changeCount
+    }
+
+    private final class ImageProvider: NSObject, NSPasteboardItemDataProvider {
+        private let data: Data
+        init(_ data: Data) { self.data = data }
+        func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+            if let tiff = Images.convert(data, to: .tiff) { item.setData(tiff, forType: type) }
+        }
     }
 
     func poll() {
         guard pasteboard.changeCount != changeCount else { return }
         changeCount = pasteboard.changeCount
-        onDecision?(Self.evaluate(pasteboard, frontApp: NSWorkspace.shared.frontmostApplication?.bundleIdentifier))
+        let decision = Self.evaluate(pasteboard, frontApp: NSWorkspace.shared.frontmostApplication?.bundleIdentifier, images: sendsImages)
+        guard case .convert(let raw) = decision else { onDecision?(decision); return }
+        // La conversion en PNG peut prendre un moment : hors de la file principale.
+        let count = changeCount
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let png = Images.convert(raw, to: .png)
+            DispatchQueue.main.async {
+                guard let self, self.timer != nil, self.changeCount == count, self.pasteboard.changeCount == count else { return }
+                self.onDecision?(png.map { Self.check(.image($0, .png)) } ?? .ignored)
+            }
+        }
     }
 
-    static func evaluate(_ pasteboard: NSPasteboard, frontApp: String?) -> Decision {
+    private static func check(_ image: Content) -> Decision { image.fits ? .send(image) : .tooLarge }
+
+    static func evaluate(_ pasteboard: NSPasteboard, frontApp: String?, images: Bool = true) -> Decision {
         // Les types sont lus avant le contenu : une copie secrète n'est jamais ouverte.
         let types = Set(((pasteboard.types ?? []) + (pasteboard.pasteboardItems ?? []).flatMap(\.types)).map(\.rawValue))
         if !types.isDisjoint(with: secretTypes) { return .blocked }
         if let frontApp, excludedApps.contains(frontApp) { return .blocked }
         if types.contains(NSPasteboard.PasteboardType.fileURL.rawValue) { return .ignored }
-        guard let text = pasteboard.string(forType: .string), !text.isEmpty, text.utf8.count <= Wire.maxText else { return .ignored }
-        return .send(text)
+        let text = pasteboard.string(forType: .string) ?? ""
+        // Un tableur ajoute une image à son texte : le texte gagne, sauf si ce n'est que l'adresse de l'image.
+        if images, text.isEmpty || isLink(text), let image = image(pasteboard, types) { return image }
+        return Content.text(text).fits ? .send(.text(text)) : .ignored
+    }
+
+    private static func isLink(_ text: String) -> Bool {
+        !text.contains(where: \.isWhitespace) && ["http", "https", "data", "blob"].contains(URL(string: text)?.scheme?.lowercased())
+    }
+
+    private static func image(_ pasteboard: NSPasteboard, _ types: Set<String>) -> Decision? {
+        for format in [ImageFormat.png, .jpeg] where types.contains(format.type.identifier) {
+            if let data = pasteboard.data(forType: .init(format.type.identifier)), Images.isValid(data, format) { return check(.image(data, format)) }
+        }
+        for type in [UTType.tiff, .heic, .webP] where types.contains(type.identifier) {
+            if let data = pasteboard.data(forType: .init(type.identifier)) { return .convert(data) }
+        }
+        return nil
     }
 }

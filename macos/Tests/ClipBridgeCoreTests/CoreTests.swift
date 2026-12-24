@@ -79,7 +79,7 @@ final class CoreTests: XCTestCase {
         let pb = NSPasteboard.withUniqueName()
         defer { pb.releaseGlobally() }
         pb.clearContents(); pb.setString("bonjour", forType: .string)
-        XCTAssertEqual(ClipboardMonitor.evaluate(pb, frontApp: "com.apple.Safari"), .send("bonjour"))
+        XCTAssertEqual(ClipboardMonitor.evaluate(pb, frontApp: "com.apple.Safari"), .send(.text("bonjour")))
         XCTAssertEqual(ClipboardMonitor.evaluate(pb, frontApp: "com.bitwarden.desktop"), .blocked)
         pb.setString("", forType: .init("org.nspasteboard.ConcealedType"))
         XCTAssertEqual(ClipboardMonitor.evaluate(pb, frontApp: "com.apple.Safari"), .blocked)
@@ -91,13 +91,13 @@ final class CoreTests: XCTestCase {
         let monitor = ClipboardMonitor(pasteboard: pb)
         var decisions: [ClipboardMonitor.Decision] = []
         monitor.onDecision = { decisions.append($0) }
-        monitor.write("du téléphone")
+        monitor.write(.text("du téléphone"))
         monitor.poll()
         XCTAssertEqual(pb.string(forType: .string), "du téléphone")
         XCTAssertTrue(decisions.isEmpty)
         pb.clearContents(); pb.setString("du Mac", forType: .string)
         monitor.poll()
-        XCTAssertEqual(decisions, [.send("du Mac")])
+        XCTAssertEqual(decisions, [.send(.text("du Mac"))])
     }
 
     /// Même valeur attendue côté Android (ProtocolTest.kt).
@@ -127,6 +127,62 @@ final class CoreTests: XCTestCase {
             XCTAssertEqual(fake.cancelled, link == .bluetooth)
             XCTAssertEqual(fake.waiting, link == .wifi)
         }
+    }
+
+    func bitmap(_ type: NSBitmapImageRep.FileType) -> Data {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 20, pixelsHigh: 10, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        return rep.representation(using: type, properties: [:])!
+    }
+
+    func testImagesOnTheWire() throws {
+        let key = Data(repeating: 7, count: 32), id = Data(repeating: 1, count: 16)
+        func roundTrip(_ message: Wire.Message) throws -> Wire.Message? {
+            var out = CipherState(key: key), input = CipherState(key: key), assembler = Wire.Assembler()
+            var data = try Wire.seal(message, with: &out)[...], result: Wire.Message?
+            while !data.isEmpty {
+                let start = data.startIndex, n = Int(data[start]) << 8 | Int(data[start + 1])
+                result = try assembler.add(input.decrypt(Data(data[(start + 2)..<(start + 2 + n)])))
+                data = data[(start + 2 + n)...]
+            }
+            return result
+        }
+        let large = Wire.Message.image(id: id, .jpeg, Data(repeating: 5, count: Wire.maxImage))
+        XCTAssertEqual(try roundTrip(large), large)
+        XCTAssertThrowsError(try roundTrip(.image(id: id, .png, Data(count: Wire.maxImage + 100))))
+        // La limite du texte n'a pas bougé.
+        XCTAssertThrowsError(try roundTrip(.clip(id: id, text: String(repeating: "a", count: Wire.maxText + 100))))
+        XCTAssertThrowsError(try Wire.Message.decode(Data([6]) + id + Data([9, 1])))
+        XCTAssertFalse(Wire.acceptsImages(Data())) // Version 0.4.0 en face.
+    }
+
+    func testCopiedImages() {
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        let png = bitmap(.png), app = "com.apple.Safari"
+        pb.clearContents(); pb.setData(png, forType: .png)
+        XCTAssertEqual(ClipboardMonitor.evaluate(pb, frontApp: app), .send(.image(png, .png)))
+        XCTAssertEqual(ClipboardMonitor.evaluate(pb, frontApp: app, images: false), .ignored)
+        XCTAssertEqual(ClipboardMonitor.evaluate(pb, frontApp: "com.bitwarden.desktop"), .blocked)
+        pb.setString("https://exemple.fr/a.png", forType: .string)
+        XCTAssertEqual(ClipboardMonitor.evaluate(pb, frontApp: app), .send(.image(png, .png)))
+        pb.setString("cellule 1", forType: .string)
+        XCTAssertEqual(ClipboardMonitor.evaluate(pb, frontApp: app), .send(.text("cellule 1")))
+        pb.clearContents(); pb.setData(png, forType: .png); pb.setString("", forType: .init("org.nspasteboard.ConcealedType"))
+        XCTAssertEqual(ClipboardMonitor.evaluate(pb, frontApp: app), .blocked)
+    }
+
+    func testReceivedImages() {
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        let monitor = ClipboardMonitor(pasteboard: pb), jpeg = bitmap(.jpeg)
+        monitor.write(.text("avant"))
+        monitor.write(.image(Data("pas une image".utf8), .png))
+        monitor.write(.image(jpeg, .png)) // Format annoncé faux.
+        XCTAssertEqual(pb.string(forType: .string), "avant")
+        monitor.write(.image(jpeg, .jpeg))
+        XCTAssertEqual(pb.data(forType: .init("public.jpeg")), jpeg)
+        XCTAssertNotNil(pb.data(forType: .tiff).flatMap(NSImage.init(data:)))
+        XCTAssertNotNil(Images.convert(bitmap(.tiff), to: .png))
     }
 
     func testIdentityPersistsDevices() throws {

@@ -30,6 +30,11 @@ class PairingStore(context: Context) {
         get() = prefs.getBoolean("bluetooth", true)
         set(value) = prefs.edit().putBoolean("bluetooth", value).apply()
 
+    /** Images, en Wi-Fi seulement. */
+    var images: Boolean
+        get() = prefs.getBoolean("images", true)
+        set(value) = prefs.edit().putBoolean("images", value).apply()
+
     private fun set(name: String): Set<String> = prefs.getStringSet(name, null).orEmpty()
 
     fun isExcluded(packageName: String) = Exclusions.isExcluded(packageName, set("excluded"), set("allowed"))

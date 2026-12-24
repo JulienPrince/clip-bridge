@@ -13,7 +13,10 @@ import java.util.Base64
 
 sealed interface Message {
     data class Hello(val name: String) : Message
-    class Clip(val id: ByteArray, val text: String) : Message
+    /** Une copie, gardée jusqu'à son accusé de réception. */
+    sealed interface Copy : Message { val id: ByteArray }
+    class Clip(override val id: ByteArray, val text: String) : Copy
+    class Image(override val id: ByteArray, val format: ImageFormat, val data: ByteArray) : Copy
     data object Ping : Message
     data object Pong : Message
     class Ack(val id: ByteArray) : Message
@@ -22,12 +25,19 @@ sealed interface Message {
 object Wire {
     val MAGIC = "CLB1".toByteArray()
     const val MAX_TEXT = 1_048_576
-    private const val MAX_MESSAGE = MAX_TEXT + 64
+    const val MAX_IMAGE = 10_485_760
+    /** Annoncé dans la charge utile du handshake : cet appareil sait recevoir des images. */
+    val CAPABILITIES = byteArrayOf(1)
+    fun acceptsImages(capabilities: ByteArray) = capabilities.isNotEmpty() && capabilities[0].toInt() and 1 == 1
+
+    /** La limite haute ne vaut que pour les images (type 6). */
+    private fun maxMessage(type: Byte) = (if (type.toInt() == 6) MAX_IMAGE else MAX_TEXT) + 64
     private const val CHUNK = 65_000
 
     fun encode(m: Message): ByteArray = when (m) {
         is Message.Hello -> byteArrayOf(1) + m.name.toByteArray()
         is Message.Clip -> byteArrayOf(2) + m.id + m.text.toByteArray()
+        is Message.Image -> byteArrayOf(6) + m.id + m.format.code + m.data
         Message.Ping -> byteArrayOf(3)
         Message.Pong -> byteArrayOf(4)
         is Message.Ack -> byteArrayOf(5) + m.id
@@ -42,6 +52,10 @@ object Wire {
             3 -> Message.Ping
             4 -> Message.Pong
             5 -> if (body.size == 16) Message.Ack(body) else throw ProtocolException("accusé invalide")
+            6 -> {
+                val format = if (body.size > 17) ImageFormat.of(body[16]) else null
+                Message.Image(body.copyOf(16), format ?: throw ProtocolException("image invalide"), body.copyOfRange(17, body.size))
+            }
             else -> throw ProtocolException("type inconnu")
         }
     }
@@ -54,7 +68,7 @@ object Wire {
 
     fun seal(m: Message, cipher: CipherState): ByteArray {
         val data = encode(m)
-        require(data.size <= MAX_MESSAGE)
+        require(data.size <= maxMessage(data[0]))
         val out = ByteArrayOutputStream()
         var offset = 0
         do {
@@ -68,8 +82,11 @@ object Wire {
 
     class Assembler {
         private val buffer = ByteArrayOutputStream()
+        private var limit = 0
         fun add(chunk: ByteArray): Message? {
-            if (chunk.isEmpty() || chunk[0] !in 0..1 || buffer.size() + chunk.size - 1 > MAX_MESSAGE) throw ProtocolException("morceau invalide")
+            if (chunk.isEmpty() || chunk[0] !in 0..1) throw ProtocolException("morceau invalide")
+            if (buffer.size() == 0 && chunk.size > 1) limit = maxMessage(chunk[1])
+            if (buffer.size() + chunk.size - 1 > limit) throw ProtocolException("message trop long")
             buffer.write(chunk, 1, chunk.size - 1)
             if (chunk[0].toInt() == 0) return null
             return decode(buffer.toByteArray().also { buffer.reset() })
